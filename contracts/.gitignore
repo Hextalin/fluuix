@@ -1,0 +1,10 @@
+# Dependencias (npm ci)
+node_modules/
+
+# Salida de Foundry
+out/
+cache/
+broadcast/
+
+# Secretos
+.env

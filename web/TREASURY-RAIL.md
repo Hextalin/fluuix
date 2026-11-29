@@ -49,7 +49,7 @@ La interfaz y la API de Next.js salen del mismo deploy en Vercel, con Root Direc
 
 ### 1. Conseguí los tres datos de Fuji
 
-El contexto de Treasury Rail trae el RPC, el chain ID `43113`, el código de `MockARGt.sol` en la sección 6.4 y el de `TreasuryVault.sol` en la 6.5. La sección 11 tiene los campos del despliegue vacíos. El PDF de Twin menciona Avalanche y especifica 18 decimales, pero la tabla de contratos se corta en la página 2 y no confirma un ARGt en Fuji. La [lista pública de contratos de Twin](https://docs.twin.finance/en/stablecoins/contracts) tampoco lista Fuji.
+El código de `TreasuryVault.sol` y `MockARGt.sol` está en [`contracts/src/`](../contracts/src). La forma recomendada de desplegarlos es con el script de Foundry, que imprime los tres datos de esta tabla: ver [`contracts/README.md`](../contracts/README.md#desplegar-en-fuji). La [lista pública de contratos de Twin](https://docs.twin.finance/en/stablecoins/contracts) no incluye un ARGt en Fuji, por eso la demo usa mARGt.
 
 | Dato | De dónde sacarlo |
 | --- | --- |
@@ -63,9 +63,9 @@ Si el equipo ya desplegó el vault, pedile **el enlace a la transacción de crea
 
 Configurá la wallet con **Avalanche Fuji C-Chain**, chain ID **43113**, RPC `https://api.avax-test.network/ext/bc/C/rpc` y moneda de gas **AVAX**. Conseguí AVAX de prueba para la wallet que va a firmar. El AVAX paga gas y el ERC-20 es el saldo que mueve Fluuix. [Red y faucet oficiales de Avalanche](https://docs.avax.network/docs/primary-network)
 
-Si todavía no hay despliegue, usá [Remix](https://remix.ethereum.org/) con los contratos suministrados:
+Si todavía no hay despliegue y no usás Foundry, podés usar [Remix](https://remix.ethereum.org/) con los contratos de `contracts/src/`:
 
-1. Pedí a los mentores de Twin la **dirección del ARGt de Fuji y tokens de prueba** si están disponibles. Si no los conseguís, desplegá primero `MockARGt` del contexto para probar el flujo en Fuji. Es un token de prueba y la consigna de Twin pide una stablecoin oficial de Twin para competir en su track.
+1. Pedí a los mentores de Twin la **dirección del ARGt de Fuji y tokens de prueba** si están disponibles. Si no los conseguís, desplegá primero `MockARGt` para probar el flujo en Fuji. Es un token de prueba y la consigna de Twin pide una stablecoin oficial de Twin para competir en su track.
 2. Compilá `TreasuryVault.sol` con un compilador compatible con sus imports de OpenZeppelin, con **EVM Version `cancun`**. En **Deploy & Run**, seleccioná la extensión de wallet, confirmá que marque Fuji y desplegá `TreasuryVault` con `_token` igual a la dirección del ERC-20 elegido y `nombreCajaCentral` igual a `Caja central`. El vault queda ligado a ese token desde el constructor.
 3. Guardá las direcciones, el hash del despliegue y los ajustes de compilación. Para el track Blockchain, verificá el vault en el explorador con el mismo código, compilador, optimización y versión EVM. [Deploy en Remix](https://remix-ide.readthedocs.io/en/latest/run.html) · [Verificación en Avalanche](https://build.avax.network/docs/tooling/contract-verification)
 

@@ -1,36 +1,49 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Fluuix · web
 
-## Getting Started
+App y API de Treasury Rail: Next.js 16, Tailwind 4, shadcn/ui, viem y Postgres (Supabase).
 
-First, run the development server:
+> Next 16 trae cambios importantes respecto de versiones anteriores. Antes de tocar código, leé [`AGENTS.md`](AGENTS.md).
 
-```bash
+## Modos
+
+| `NEXT_PUBLIC_MODE` | Qué hace |
+| --- | --- |
+| `mock` (por defecto) | Simulador en el navegador con localStorage: depósitos, movimientos intercompany, rebalanceo, pagos en lote, operativas y el agente de colocación. No necesita wallet ni base de datos |
+| `chain` | `/dashboard` y `/mover` leen y operan el vault de Avalanche Fuji con la wallet del tesorero; la API registra y concilia cada préstamo en Postgres. Opcionalmente, la automatización con ventana de veto. El resto de las vistas sigue en modo simulado |
+
+## Ejecutar
+
+Con Node.js 22, desde esta carpeta:
+
+```sh
+npm ci
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Abrí http://localhost:3000/dashboard. Para el modo `chain`, copiá [`.env.example`](.env.example) a `.env.local` y seguí [`TREASURY-RAIL.md`](TREASURY-RAIL.md#activar-intercompany-en-avalanche-fuji).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Tests
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```sh
+node --experimental-strip-types --test scripts/treasury-rail.test.mjs scripts/treasury-automation.test.mjs
+```
 
-## Learn More
+Para el chequeo de tipos hacen falta los tipos que genera Next (`RouteContext`, `LayoutProps`):
 
-To learn more about Next.js, take a look at the following resources:
+```sh
+npx next typegen && npx tsc --noEmit
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Estructura
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+| Ruta | Contenido |
+| --- | --- |
+| `src/app/` | Páginas (`/`, `/dashboard`, `/mover`, `/pagos`, `/operativas`, `/depositar`, `/agente`) y la API en `src/app/api/intercompany/` |
+| `src/components/` | Landing, dashboard simulado, dashboard en Fuji, panel de automatización y agente |
+| `src/lib/treasury-rail.ts` | Simulador del vault, usado en modo `mock` y en los tests |
+| `src/lib/treasury-automation.ts` | Política de la automatización: cuándo proponer un préstamo y si sigue siendo válido |
+| `src/lib/server/` | Sesión con firma de wallet, acceso a Fuji, base de datos, conciliación y automatización |
+| `db/` | Migraciones de Postgres |
+| `scripts/` | Tests con `node:test` |
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Los contratos están en [`../contracts`](../contracts/README.md).
