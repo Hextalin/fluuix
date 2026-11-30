@@ -51,7 +51,7 @@ Abrí [el dashboard local](http://localhost:3000/dashboard). Con `NEXT_PUBLIC_MO
 Para correr las pruebas, ejecutá este comando desde `web/`.
 
 ```sh
-node --experimental-strip-types --test scripts/treasury-rail.test.mjs scripts/treasury-automation.test.mjs
+npm test
 ```
 
 ### Contratos

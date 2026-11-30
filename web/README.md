@@ -38,7 +38,12 @@ npm run typecheck
 
 | Ruta | Contenido |
 | --- | --- |
-| `src/app/` | Páginas (`/`, `/dashboard`, `/mover`, `/pagos`, `/operativas`, `/depositar`, `/agente`), la API en `src/app/api/intercompany/` y el cron en `src/app/api/cron/tesoreria/` |
+| `src/app/` | Landing (`/`), la API en `src/app/api/` (`intercompany/` y `cotizacion/avax`) y el cron en `src/app/api/cron/tesoreria/` |
+| `src/app/(app)/` | Secciones de la tesorería (`/dashboard`, `/mover`, `/pagos`, `/operativas`, `/depositar`, `/agente` y el detalle `/sociedades?id=N`) con un layout compartido |
+| `src/lib/treasury-view.ts` | Cálculos de la vista del grupo: salud de cada cuenta, posiciones intercompany, actividad e historia de saldos a partir de los eventos del vault, días de caja |
+| `src/app/dev/ui/` | Galería de componentes y estados. Solo responde con `npm run dev` |
+| `src/components/shell/` | Sidebar, header con red y wallet, sesión y conexión de la wallet |
+| `src/components/treasury/` | Componentes base: montos, direcciones, estados, pasos y progreso de una transacción |
 | `src/components/` | Landing, dashboard simulado, dashboard en Fuji, panel de automatización y agente |
 | `src/lib/treasury-rail.ts` | Simulador del vault, usado en modo `mock` y en los tests |
 | `src/lib/treasury-policy.ts` | Política de tesorería por operativa: la de la demo, la guardada en Postgres y la validación de la API |

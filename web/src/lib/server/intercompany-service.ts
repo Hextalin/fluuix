@@ -1,6 +1,6 @@
 import { decodeEventLog, encodeFunctionData, TransactionNotFoundError, TransactionReceiptNotFoundError, type Hash } from "viem";
 import { isIntercompanyTerms } from "../intercompany";
-import { operationReference, transactionHashPattern, type ChainOperation } from "../intercompany-api";
+import { operationReference, passedChecks, transactionHashPattern, type ChainOperation, type ConfirmationResult } from "../intercompany-api";
 import { parseArgt } from "../treasury-rail";
 import { vaultAbi } from "../vault-abi";
 import { fuji, readOperativas } from "./fuji";
@@ -62,7 +62,7 @@ export async function prepareOperation(access: Access, body: Record<string, unkn
   return await insertOperation(access.vault, operation) ?? match(await findOperation(access.vault, id));
 }
 
-export async function confirmOperation(access: Access, id: string, rawHash: unknown) {
+export async function confirmOperation(access: Access, id: string, rawHash: unknown): Promise<ConfirmationResult> {
   if (!uuidPattern.test(id) || typeof rawHash !== "string" || !transactionHashPattern.test(rawHash)) {
     throw new ApiError(400, "Ingresá una referencia y un hash de Fuji válidos.");
   }
@@ -70,14 +70,14 @@ export async function confirmOperation(access: Access, id: string, rawHash: unkn
   let operation = await findOperation(access.vault, id);
   if (!operation) throw new ApiError(404, "No se encontró esa operación.");
   if (operation.txHash && operation.txHash !== hash) throw new ApiError(409, "La operación ya tiene otro hash asociado.");
-  if (operation.status === "confirmed" || operation.status === "reverted") return { operation, pending: false };
+  if (operation.status === "confirmed" || operation.status === "reverted") return { operation, pending: false, checks: passedChecks(operation.status) };
 
   if (!operation.txHash) {
     const tx = await fuji.getTransaction({ hash }).catch(error => {
       if (error instanceof TransactionNotFoundError) return null;
       throw error;
     });
-    if (!tx) return { operation, pending: true };
+    if (!tx) return { operation, pending: true, checks: passedChecks("none") };
     const calldata = encodeFunctionData({ abi: vaultAbi, functionName: "transferirInterno", args: transferArgs(operation) });
     if (tx.hash.toLowerCase() !== hash || tx.from.toLowerCase() !== operation.signer || tx.to?.toLowerCase() !== access.vault ||
         tx.input.toLowerCase() !== calldata.toLowerCase() || tx.value !== BigInt(0)) {
@@ -98,14 +98,16 @@ export async function confirmOperation(access: Access, id: string, rawHash: unkn
     if (error instanceof TransactionReceiptNotFoundError) return null;
     throw error;
   });
-  if (!receipt) return { operation, pending: true };
+  if (!receipt) return { operation, pending: true, checks: passedChecks("transaction") };
   if (receipt.transactionHash.toLowerCase() !== hash || receipt.from.toLowerCase() !== operation.signer ||
       receipt.to?.toLowerCase() !== access.vault) {
     throw new ApiError(422, "El recibo no corresponde a la transacción registrada.");
   }
   if (receipt.blockNumber < access.deployedAt) throw new ApiError(422, "El recibo es anterior al despliegue del vault.");
   if (receipt.status === "reverted") {
-    return { operation: await settleOperation(access.vault, id, hash, null), pending: false };
+    const reverted = await settleOperation(access.vault, id, hash, null);
+    if (!reverted) throw new ApiError(404, "No se encontró esa operación.");
+    return { operation: reverted, pending: false, checks: passedChecks("reverted") };
   }
 
   const [sourceId, destinationId, amount, reference] = transferArgs(operation);
@@ -123,5 +125,6 @@ export async function confirmOperation(access: Access, id: string, rawHash: unkn
   const settled = await settleOperation(access.vault, id, hash, {
     block: receipt.blockNumber, time: new Date(Number(block.timestamp) * 1000),
   });
-  return { operation: settled, pending: false };
+  if (!settled) throw new ApiError(404, "No se encontró esa operación.");
+  return { operation: settled, pending: false, checks: passedChecks("confirmed") };
 }

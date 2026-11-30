@@ -32,7 +32,7 @@ Contexto para cualquier sesión de Claude Code que trabaje en este repo. Leer pr
 - **Integraciones evaluadas:** eERC (privacidad), KUMPLY (KYC/KYB/KYA on-chain), 0xGasless (sin gas para el usuario), x402, Morpho.
 
 ## Comandos
-- Tests web: desde `web/`, `node --experimental-strip-types --test scripts/treasury-rail.test.mjs scripts/treasury-automation.test.mjs`
+- Tests web: desde `web/`, `npm test`
 - Tests de contratos: desde `contracts/`, `npm ci && forge test`
 
 ## Reglas de comunicación y producto (importante)

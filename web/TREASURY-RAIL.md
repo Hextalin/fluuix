@@ -38,7 +38,7 @@ Privacidad eERC, KYB e inversión vía protocolos quedan en el roadmap. El flujo
 ## Verificación
 
 ```powershell
-node --experimental-strip-types --test scripts/treasury-rail.test.mjs
+npm test
 npx tsc --noEmit
 npm run build
 ```
