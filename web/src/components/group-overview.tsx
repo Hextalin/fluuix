@@ -40,9 +40,9 @@ export function positionLine(position?: Position) {
 type Attention = { id: string; icon: ReactNode; title: string; detail: string; href: string; action: string };
 
 /** Group view on Fuji: how much cash and where, what needs a decision today, and what happened. */
-export function GroupOverview({ snapshot, automationPanel }: { snapshot: ChainSnapshot; automationPanel?: ReactNode }) {
-  const events = useVaultEvents();
-  const runs = useAutomationRuns(Boolean(automationPanel));
+export function GroupOverview({ snapshot, automationPanel, version = 0 }: { snapshot: ChainSnapshot; automationPanel?: ReactNode; version?: number }) {
+  const events = useVaultEvents(version);
+  const runs = useAutomationRuns(Boolean(automationPanel), version);
   const [settlements] = useState(() => readSettlements(snapshot.vault));
   const [now] = useState(() => new Date());
 

@@ -151,3 +151,10 @@
     @apply font-sans;
   }
 }
+/* Presenter mode (UI-06): the projected tab, opened with ?presentacion=1. */
+html.presentation body { zoom: 1.1; }
+html.presentation .demo-disclaimer { display: none; }
+html.presentation *, html.presentation *::before, html.presentation *::after {
+  animation-duration: 0.2s !important;
+  transition-duration: 0.12s !important;
+}

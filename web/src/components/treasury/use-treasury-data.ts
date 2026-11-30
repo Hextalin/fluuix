@@ -14,7 +14,8 @@ export type EventsState =
  * Indexed vault events (`GET /api/intercompany/eventos`). Views that use them fall back to the
  * intercompany register when the indexer is missing (404) or its migration is not applied (503).
  */
-export function useVaultEvents(): EventsState {
+/** `version` changes when the presenter asks to refresh (UI-06), so the history is read again. */
+export function useVaultEvents(version = 0): EventsState {
   const [state, setState] = useState<EventsState>({ status: "loading" });
   useEffect(() => {
     let active = true;
@@ -28,12 +29,12 @@ export function useVaultEvents(): EventsState {
       setState({ status: "unavailable", reason });
     });
     return () => { active = false; };
-  }, []);
+  }, [version]);
   return state;
 }
 
 /** Latest agent runs, only when the automation is enabled for this vault. */
-export function useAutomationRuns(enabled: boolean): AutomationRun[] {
+export function useAutomationRuns(enabled: boolean, version = 0): AutomationRun[] {
   const [runs, setRuns] = useState<AutomationRun[]>([]);
   useEffect(() => {
     if (!enabled) return;
@@ -43,6 +44,6 @@ export function useAutomationRuns(enabled: boolean): AutomationRun[] {
       .then(data => { if (active) setRuns(data.runs); })
       .catch(() => { /* The panel below shows its own errors. */ });
     return () => { active = false; };
-  }, [enabled]);
+  }, [enabled, version]);
   return runs;
 }

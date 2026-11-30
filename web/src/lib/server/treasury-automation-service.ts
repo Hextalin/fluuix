@@ -28,7 +28,7 @@ export function automationEnabled(vault: string) {
   return Boolean(vault) && process.env.TREASURY_AUTOMATION_VAULT?.trim().toLowerCase() === vault.toLowerCase();
 }
 
-function signer() {
+export function signer() {
   const key = process.env.TREASURY_AUTOMATION_PRIVATE_KEY?.trim();
   if (!key || !/^0x[\da-fA-F]{64}$/.test(key)) throw new ApiError(503, "Configurá la clave de la wallet automática de Fuji.");
   return privateKeyToAccount(key as Hex);

@@ -79,6 +79,7 @@ function ConnectedTreasury({ view, automation }: { view: "dashboard" | "mover"; 
   const [destinationId, setDestinationId] = useState("");
   const [recoveryId, setRecoveryId] = useState("");
   const [recoveryHash, setRecoveryHash] = useState("");
+  const [version, setVersion] = useState(0);
   const lock = useRef(false);
 
   const fail = useCallback((error: unknown, fallback: string) => {
@@ -93,6 +94,16 @@ function ConnectedTreasury({ view, automation }: { view: "dashboard" | "mover"; 
       fail(error, "No se pudieron actualizar los saldos.");
     }
   }, [fail]);
+
+  // Presenter mode (UI-06): the projected tab refreshes balances and history on request (or with R).
+  useEffect(() => {
+    const onRefresh = () => {
+      setVersion(current => current + 1);
+      void refreshSnapshot();
+    };
+    window.addEventListener("fluuix:refresh", onRefresh);
+    return () => window.removeEventListener("fluuix:refresh", onRefresh);
+  }, [refreshSnapshot]);
 
   useEffect(() => {
     let active = true;
@@ -274,7 +285,7 @@ function ConnectedTreasury({ view, automation }: { view: "dashboard" | "mover"; 
       </form>
       <aside className="my-6 xl:sticky xl:top-6">{tx ? <TxProgress tx={tx} onClose={() => setTx(null)}/> : <TxExplainer/>}</aside>
     </div>}
-    {view === "dashboard" && <GroupOverview snapshot={snapshot} automationPanel={automation
+    {view === "dashboard" && <GroupOverview snapshot={snapshot} version={version} automationPanel={automation
       ? <TreasuryAutomationPanel balance={snapshot.operativas.find(op => op.id === PALERMO_ID)?.saldo} onSettled={refreshSnapshot}/> : undefined}/>}
     {view === "mover" && <ChainRegister operations={snapshot.operations}/>}
     {!!open.length && <details className="rail-form-panel rail-chain-recovery">

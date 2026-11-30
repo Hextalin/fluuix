@@ -132,10 +132,13 @@ export function activityFromEvents(events: VaultEventRecord[], names: ReadonlyMa
       case "Retiro":
         return { ...base, kind: "withdrawal", label: "Retiro", from: name(args.operativa), to: short(args.para), amount: amount(args.monto), accounts: [num(args.operativa)] };
       case "TransferenciaInterna": {
-        const operation = byReference.get(String(args.concepto ?? ""));
+        const concept = String(args.concepto ?? "");
+        const operation = byReference.get(concept);
+        // The presenter mode (UI-06) prepares the demo scenario with "DEMO: …" transfers.
+        const demoSetup = !operation && concept.startsWith("DEMO:");
         return {
-          ...base, kind: "internal", label: operation ? `${intercompanyLabels[operation.terms.kind]} intercompany` : "Transferencia interna",
-          from: name(args.desde), to: name(args.hacia), amount: amount(args.monto), operation, outside: !operation,
+          ...base, kind: "internal", label: operation ? `${intercompanyLabels[operation.terms.kind]} intercompany` : demoSetup ? "Preparación de la demo" : "Transferencia interna",
+          from: name(args.desde), to: name(args.hacia), amount: amount(args.monto), operation, outside: !operation && !demoSetup,
           accounts: [num(args.desde), num(args.hacia)],
         };
       }

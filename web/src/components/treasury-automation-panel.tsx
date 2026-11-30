@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ArrowUpRight, Clock3, Sparkles } from "lucide-react";
 import { formatRate } from "@/lib/intercompany";
+import { PENDING_AGENT_ORDER, type AgentOrder } from "@/lib/presenter";
 import { scenarios, type ActivityScenario, type AutomationMode, type AutomationRun } from "@/lib/treasury-automation";
 import { Money } from "./treasury/money";
 import { StatusBadge } from "./treasury/status-badge";
@@ -123,6 +124,28 @@ export default function TreasuryAutomationPanel({ balance, onSettled }: { balanc
       setBusy(false);
     }
   }
+
+  // Presenter mode (UI-06): orders from /presentador arrive through the projected tab, which leaves
+  // them in sessionStorage in case this panel was not on screen yet.
+  useEffect(() => {
+    if (!ready) return;
+    function takeOrder() {
+      const raw = sessionStorage.getItem(PENDING_AGENT_ORDER);
+      if (!raw) return;
+      sessionStorage.removeItem(PENDING_AGENT_ORDER);
+      let order: AgentOrder;
+      try { order = JSON.parse(raw); } catch { return; }
+      if (order.action === "evaluate" && !active) {
+        setScenario(order.scenario);
+        setMode(order.mode);
+        void submit({ action: "evaluate", scenario: order.scenario, mode: order.mode });
+      }
+      if (order.action === "veto" && active?.status === "scheduled") void submit({ action: "veto", id: active.id });
+    }
+    const timer = window.setTimeout(takeOrder, 0);
+    window.addEventListener("fluuix:agent", takeOrder);
+    return () => { window.clearTimeout(timer); window.removeEventListener("fluuix:agent", takeOrder); };
+  });
 
   const activity = active?.activity ?? scenarios[scenario];
   return <section className="rail-form-panel treasury-automation" aria-labelledby="treasury-automation-title">

@@ -57,7 +57,10 @@ test('actividad: cruza la referencia FLX con el registro y marca lo que vino de 
     event('TransferenciaInterna', { desde: '1', hacia: '0', monto: String(unit), concepto: 'ajuste' }, '2026-11-29T11:00:00Z', 2),
     event('PagoLote', { desde: '1', cantidad: '3', total: String(2n * unit), concepto: 'Proveedores' }, '2026-11-29T12:00:00Z', 3),
     event(null, null, null, 4),
+    event('TransferenciaInterna', { desde: '1', hacia: '0', monto: String(unit), concepto: 'DEMO: escenario de presentación' }, '2026-11-29T13:00:00Z', 5),
   ], names, operations);
+  assert.equal(rows[4].label, 'Preparación de la demo');
+  assert.equal(rows[4].outside, false);
   assert.equal(rows[0].label, 'Préstamo intercompany');
   assert.equal(rows[0].operation.id, '7c1e');
   assert.equal(rows[0].outside, false);
