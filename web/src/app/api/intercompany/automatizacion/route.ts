@@ -1,9 +1,11 @@
 import type { NextRequest } from "next/server";
 import { ApiError, json, readJson, respond } from "@/lib/server/http";
 import { authorize } from "@/lib/server/wallet-session";
-import { advanceRun, automationEnabled, evaluateTreasury, listRuns, vetoRun } from "@/lib/server/treasury-automation-service";
+import { advanceRun, automationEnabled, evaluateTreasury, executeInBackground, listRuns, vetoRun } from "@/lib/server/treasury-automation-service";
 
-export const maxDuration = 60;
+// La propuesta se ejecuta en el servidor con after() al vencer el veto, sin depender de la pestaña abierta.
+// 300 s es el máximo del plan Hobby de Vercel con Fluid compute.
+export const maxDuration = 300;
 
 async function authorizeAutomation(request: NextRequest) {
   const access = await authorize(request);
@@ -28,7 +30,8 @@ export function POST(request: NextRequest) {
         throw new ApiError(400, "Elegí un modo y un escenario de actividad válidos.");
       }
       const run = await evaluateTreasury(access, body.mode, body.scenario);
-      return json({ run, serverNow: Date.now() });
+      const serverExecution = executeInBackground(access, run);
+      return json({ run, serverExecution, serverNow: Date.now() });
     }
     if (typeof body.id !== "string" || !/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/.test(body.id)) {
       throw new ApiError(400, "La referencia de evaluación es inválida.");

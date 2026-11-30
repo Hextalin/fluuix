@@ -132,7 +132,6 @@ export default function TreasuryAutomationPanel({ balance, onSettled }: { balanc
         <span><Clock3 size={16}/> {active.status === "scheduled" && seconds > 0 ? `Se ejecuta en ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` : "Procesando en Fuji…"}</span>
         {active.status === "scheduled" && seconds > 0 && <button className="secondary-button" disabled={busy} onClick={() => void submit({ action: "veto", id: active.id })}>Vetar</button>}
       </> : <button className="button button-dark" disabled={!ready || busy} onClick={() => void submit({ action: "evaluate", scenario, mode })}>{busy ? "Evaluando señales…" : "Evaluar tesorería"}</button>}
-      <small>Mantené esta pestaña abierta para ejecutar al vencer el plazo.</small>
     </div>
     {runs.length > 1 && <details className="treasury-history"><summary>Evaluaciones anteriores</summary><ul>{runs.filter(run => run.id !== latest?.id).map(run => <li key={run.id}><strong>{statusNames[run.status]}</strong> · {run.explanation} {run.result}</li>)}</ul></details>}
     <Link className="row-link" href="/agente">Ver simulación de colocación de excedentes <ArrowUpRight size={12}/></Link>

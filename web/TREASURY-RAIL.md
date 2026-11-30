@@ -130,10 +130,10 @@ Para la entrega guardá el enlace al **vault verificado**, el **hash de un movim
 
 ## Demo del préstamo autónomo en Fuji
 
-1. En **Supabase → SQL Editor**, ejecutá [002_treasury_automation.sql](db/002_treasury_automation.sql) después de la primera migración.
+1. En **Supabase → SQL Editor**, ejecutá en orden [002_treasury_automation.sql](db/002_treasury_automation.sql), [003_vault_events.sql](db/003_vault_events.sql) y [004_treasury_policies.sql](db/004_treasury_policies.sql) después de la primera migración. Las tres se pueden volver a correr sin romper nada.
 2. Creá una cuenta de wallet dedicada a la demo y mandale AVAX de Fuji para gas. En **Remix → Deployed Contracts → TreasuryVault**, conectá la cuenta administradora. Copiá el resultado de `TESORERO()` y ejecutá `grantRole(bytes32 role, address account)` con ese rol y la dirección pública de la cuenta automática. Verificá que `hasRole` devuelva `true`. Ese rol también habilita pagos y retiros, por lo que la cuenta se usa solo con el vault de prueba y mARGt.
-3. En **Vercel → Settings → Environment Variables → Production**, agregá `TREASURY_AUTOMATION_VAULT` con la misma dirección de Fuji que `NEXT_PUBLIC_VAULT_ADDRESS`. Agregá `TREASURY_AUTOMATION_PRIVATE_KEY` como secreto de servidor con la clave de la cuenta automática en formato `0x…`. En MetaMask la encontrás en **Fluuix Bot → ⋮ → Account details → Private key**. Hacé redeploy. Para probar en local, configurá esas dos variables en `.env.local`. `OPENAI_API_KEY` es opcional para el modo normal. El modo pitch usa un umbral simulado de 0,75 mARGt ante el pico de actividad.
-4. Verificá en `/dashboard` que Caja central tenga **9,5 mARGt** y Palermo, ID `1`, tenga **0,5 mARGt**. Abrí sesión con tu wallet de tesorero antes de presentar. Elegí **Escenario de pitch · 5 segundos** y **Pico de tráfico y ventas**. Tocá **Evaluar tesorería** y dejá la pestaña abierta. Mostrá el préstamo al **5% TNA**, los saldos **8 / 2 mARGt** y el enlace a Snowtrace. Grabá esa ejecución como respaldo.
+3. En **Vercel → Settings → Environment Variables → Production**, agregá `TREASURY_AUTOMATION_VAULT` con la misma dirección de Fuji que `NEXT_PUBLIC_VAULT_ADDRESS`. Agregá `TREASURY_AUTOMATION_PRIVATE_KEY` como secreto de servidor con la clave de la cuenta automática en formato `0x…`. En MetaMask la encontrás en **Fluuix Bot → ⋮ → Account details → Private key**. Agregá también `CRON_SECRET` (16 caracteres o más) para el cron. Hacé redeploy. Para probar en local, configurá esas variables en `.env.local`. `OPENAI_API_KEY` es opcional para el modo normal. El modo pitch usa un umbral simulado de 0,75 mARGt ante el pico de actividad.
+4. Verificá en `/dashboard` que Caja central tenga **9,5 mARGt** y Palermo, ID `1`, tenga **0,5 mARGt**. Abrí sesión con tu wallet de tesorero antes de presentar. Elegí **Escenario de pitch · 5 segundos** y **Pico de tráfico y ventas**. Tocá **Evaluar tesorería**. Al vencer el veto, el servidor firma y concilia el préstamo aunque cierres la pestaña. Mostrá el préstamo al **5% TNA**, los saldos **8 / 2 mARGt** y el enlace a Snowtrace. Grabá esa ejecución como respaldo.
 5. Para repetir, devolvé **1,5 mARGt** desde Palermo a Caja central con `/mover`. Para ensayar el veto con los mismos saldos y el umbral simulado, repetí en **Escenario de pitch** y tocá **Vetar** dentro de los cinco segundos. Verificá que los saldos sigan iguales.
 
 **Guion de demo.** Palermo muestra señales de mayor actividad → el escenario muestra un umbral preventivo y lo explica → Fluuix ejecuta y registra el préstamo en Avalanche Fuji. Tráfico, ventas y umbral preventivo son simulados. La pantalla `/agente` muestra la simulación de colocación del excedente y de Belo. Crédito con colateral, comercio exterior y firma automática de contratos quedan en el roadmap.
@@ -142,4 +142,26 @@ El backend revalida los saldos de Fuji antes de firmar. El contrato actual verif
 
 La API firma el desafío de sesión con un nonce de un solo uso. La wallet firma el mensaje de acceso y luego la transacción. Postgres guarda la tasa y la nota, y la transacción publica la referencia `FLX:<uuid>`. La API verifica la red, el emisor, el vault, los argumentos y el evento antes de confirmar. Si la conciliación se interrumpe, pegá el hash de la wallet en **Conciliar transacción**.
 
-Las rutas disponibles son `POST /api/intercompany/session`, `GET /api/intercompany`, `POST /api/intercompany` y `POST /api/intercompany/:id/confirmacion`. La preparación reutiliza un UUID de operación para reintentos con los mismos datos. El contrato actual permite que una wallet firme dos transacciones distintas con la misma referencia. Para automatizar la firma desde un ERP hace falta bloquear referencias duplicadas en el vault. Depósitos, pagos, rebalanceo y el agente se prueban en modo demo.
+### Ejecución en el servidor, política e historial
+
+**Quién ejecuta la propuesta.** Al evaluar, si la ventana de veto vence dentro de los 4 minutos, la API sigue trabajando después de responder (`after()` de Next, con `maxDuration` de 300 s, el máximo del plan Hobby con Fluid compute): espera el veto, revalida los saldos, firma, envía y concilia. Las ventanas más largas las completa el cron. La pestaña abierta ya no hace falta, pero si está abierta también avanza la corrida; solo una transacción se envía.
+
+**Cron.** [`vercel.json`](vercel.json) llama a `GET /api/cron/tesoreria` una vez por día, que es lo máximo que permite el plan Hobby: un cron más frecuente hace fallar el deploy. Ese endpoint indexa los eventos del vault y termina las corridas pendientes. En el plan Pro se puede cambiar a `* * * * *`. Con Hobby, si hacen falta ventanas de veto de más de 4 minutos, usá un scheduler externo (por ejemplo, un workflow programado de GitHub Actions) que llame al endpoint con el header `Authorization: Bearer <CRON_SECRET>`. Para probarlo en local:
+
+```powershell
+curl.exe -H "Authorization: Bearer $env:CRON_SECRET" http://localhost:3000/api/cron/tesoreria
+```
+
+**Política de tesorería.** Sin filas en `treasury_policies`, la automatización usa la política de la demo: vigila Palermo (ID 1) con mínimo 0,25, objetivo 2, préstamo máximo 2, tasa 5 % TNA y veto de 180 s, y presta desde Caja central conservando 5. `GET /api/intercompany/politica` devuelve la política vigente. `PUT /api/intercompany/politica` crea o reemplaza la de una operativa; el primer cambio guarda antes la política de la demo, para no perder Palermo. Los montos van en formato argentino y la tasa en % TNA:
+
+```json
+{ "accountId": 2, "monitored": true, "minimum": "0,5", "target": "3", "maxLoan": "1,5", "ratePercent": "8", "vetoSeconds": 120, "fundingReserve": null }
+```
+
+Una operativa que solo presta va con `"monitored": false` y su `fundingReserve`. La caja central no se puede vigilar. El agente evalúa todas las operativas vigiladas y propone un préstamo para la más urgente: la de menor saldo respecto de su umbral.
+
+**Historial del vault.** `GET /api/intercompany/eventos` trae los eventos nuevos y devuelve los últimos 100 de `vault_events`, incluidos los movimientos hechos fuera de la app (Remix, `cast` o el bot). El backfill usa la API de logs de Routescan, porque el RPC público de Fuji solo acepta 100 bloques por `eth_getLogs`; los últimos 100 bloques se leen por RPC y se vuelven a leer en la sincronización siguiente.
+
+### Rutas
+
+Las rutas disponibles son `POST /api/intercompany/session`, `GET /api/intercompany`, `POST /api/intercompany`, `POST /api/intercompany/:id/confirmacion`, `GET`/`POST /api/intercompany/automatizacion`, `GET /api/intercompany/eventos`, `GET`/`PUT /api/intercompany/politica` y `GET /api/cron/tesoreria`. La preparación reutiliza un UUID de operación para reintentos con los mismos datos. El contrato actual permite que una wallet firme dos transacciones distintas con la misma referencia. Para automatizar la firma desde un ERP hace falta bloquear referencias duplicadas en el vault. Depósitos, pagos, rebalanceo y el agente se prueban en modo demo.

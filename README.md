@@ -18,7 +18,7 @@ El prototipo usa mARGt en Fuji. Integrar una stablecoin oficial de Twin es un pa
 
 1. Entrá en `/mover` con una wallet con el rol `TESORERO` y AVAX de prueba. Firmá el acceso, elegí dos operativas con saldo suficiente en origen y registrá un préstamo. Confirmá la transacción en la wallet.
 2. Volvé a `/dashboard`. El registro muestra el capital, la tasa y el enlace al hash en Snowtrace cuando el préstamo queda confirmado.
-3. Para mostrar la automatización, prepará Caja central con 9,5 mARGt y Palermo con 0,5 mARGt. En `/dashboard`, elegí **Pico de tráfico y ventas** y **Escenario de pitch · 5 segundos**. Tocá **Evaluar tesorería** y dejá la pestaña abierta. Si dejás vencer el plazo de veto, el servidor revalida los saldos y ejecuta el préstamo de 1,5 mARGt al 5 % TNA. El tráfico, las ventas y el umbral de este escenario son simulados. La tasa queda registrada como condición del préstamo.
+3. Para mostrar la automatización, prepará Caja central con 9,5 mARGt y Palermo con 0,5 mARGt. En `/dashboard`, elegí **Pico de tráfico y ventas** y **Escenario de pitch · 5 segundos**. Tocá **Evaluar tesorería**. Si dejás vencer el plazo de veto, el servidor revalida los saldos y ejecuta el préstamo de 1,5 mARGt al 5 % TNA, aunque cierres la pestaña. El tráfico, las ventas y el umbral de este escenario son simulados. La tasa queda registrada como condición del préstamo.
 
 ## Problema y modelo de negocio
 
@@ -31,7 +31,8 @@ El cliente inicial es el responsable de tesorería de un grupo PyME o mediano en
 - **Web y API.** Next.js y TypeScript sirven la interfaz y la API intercompany desde `web/`. En modo Fuji, la app lee el vault con viem y la wallet del tesorero firma el movimiento manual.
 - **Vault en Fuji.** [`TreasuryVault`](contracts/src/TreasuryVault.sol) mantiene los saldos por operativa. Cada préstamo mueve el saldo interno en el contrato y emite un evento con la referencia de la operación. El código, los tests y el script de deploy están en [`contracts/`](contracts/README.md).
 - **Registro en Postgres.** La API guarda capital, tasa y nota en Supabase. Antes de confirmar una operación verifica el emisor, el contrato, los argumentos y el evento de la transacción. La referencia `FLX:<uuid>` vincula el registro con el movimiento en Fuji.
-- **Automatización.** El servidor aplica reservas y límites de liquidez y ofrece una ventana de veto antes de firmar con una cuenta dedicada de Fuji. En modo normal, el modelo de IA puede estimar el umbral preventivo. La política de tesorería determina el monto y la cuenta de origen.
+- **Automatización.** El servidor aplica la política de tesorería de cada operativa (mínimo, objetivo, préstamo máximo, tasa, veto y reservas, guardada en Postgres) y ofrece una ventana de veto antes de firmar con una cuenta dedicada de Fuji. Al vencer el veto ejecuta en el servidor, sin depender del navegador. En modo normal, el modelo de IA puede estimar el umbral preventivo. La política determina el monto y la cuenta de origen.
+- **Historial on-chain.** Un indexador guarda todos los eventos del vault en Postgres, también los movimientos hechos fuera de la app.
 
 Elegimos Avalanche C-Chain por la finalidad rápida de las transacciones y la compatibilidad con Solidity y wallets EVM. La finalidad importa en el flujo de préstamo porque el tesorero puede comprobar el saldo actualizado y conciliar el movimiento en la misma sesión. Fuji permite probar ese flujo con transacciones reales de testnet. [Documentación de Avalanche C-Chain](https://docs.avax.network/docs/primary-network)
 
@@ -68,9 +69,9 @@ Para desplegar, verificar o comparar el bytecode con el contrato de Fuji, seguí
 ## Despliegue en Vercel con Fuji
 
 1. Prepará el vault de Fuji con el token de prueba y al menos dos operativas activas. Configurá una wallet con el rol `TESORERO` y saldo de AVAX de prueba. Para desplegar y verificar los contratos con Foundry, seguí [`contracts/README.md`](contracts/README.md). La [guía técnica](web/TREASURY-RAIL.md#activar-intercompany-en-avalanche-fuji) explica la alternativa con Remix y cómo preparar el vault.
-2. Creá el proyecto de Supabase y aplicá [la migración intercompany](web/db/001_intercompany.sql). Para habilitar la automatización, aplicá también [la segunda migración](web/db/002_treasury_automation.sql).
+2. Creá el proyecto de Supabase y aplicá [la migración intercompany](web/db/001_intercompany.sql). Para habilitar la automatización, el historial del vault y la política de tesorería, aplicá también [002](web/db/002_treasury_automation.sql), [003](web/db/003_vault_events.sql) y [004](web/db/004_treasury_policies.sql).
 3. Importá el repositorio en Vercel con el preset **Next.js** y **Root Directory `web`**. Usá la [plantilla de entorno](web/.env.example) y configurá `NEXT_PUBLIC_MODE=chain`, las direcciones del vault y del token y el bloque de despliegue. En el servidor configurá `DATABASE_URL`, `INTERCOMPANY_SESSION_SECRET` y `APP_ORIGIN` con el dominio HTTPS de la app.
-4. Para la automatización, configurá `TREASURY_AUTOMATION_VAULT` y guardá `TREASURY_AUTOMATION_PRIVATE_KEY` como secreto de servidor de una wallet dedicada a Fuji con el rol `TESORERO`. `OPENAI_API_KEY` es opcional para la evaluación en modo normal. Desplegá y probá el flujo de préstamo desde el dominio configurado. Para probar el mismo entorno localmente, usá `web/.env.local` y el origen local.
+4. Para la automatización, configurá `TREASURY_AUTOMATION_VAULT` y guardá `TREASURY_AUTOMATION_PRIVATE_KEY` como secreto de servidor de una wallet dedicada a Fuji con el rol `TESORERO`. `OPENAI_API_KEY` es opcional para la evaluación en modo normal. Configurá `CRON_SECRET` para el cron diario de [`web/vercel.json`](web/vercel.json), que indexa los eventos del vault y termina las corridas pendientes ([detalle](web/TREASURY-RAIL.md#ejecución-en-el-servidor-política-e-historial)). Desplegá y probá el flujo de préstamo desde el dominio configurado. Para probar el mismo entorno localmente, usá `web/.env.local` y el origen local.
 
 ## Qué construimos durante HackaTwin
 
@@ -79,3 +80,4 @@ Sobre Next.js y las bibliotecas de código abierto, durante el evento construimo
 ### Después del evento
 
 - Sumamos [`contracts/`](contracts/README.md): un proyecto Foundry con la misma fuente de `TreasuryVault` y `MockARGt` que se verificó en Fuji durante el evento, más tests (unitarios, fuzz e invariantes), un script de deploy y un script que compara el bytecode con el desplegado. Los contratos desplegados no cambiaron.
+- La automatización se ejecuta en el servidor al vencer el veto, sin necesitar la pestaña abierta. La política de tesorería pasó de estar fija en el código (solo Palermo) a guardarse por operativa en Postgres, y sumamos un indexador de eventos del vault y un cron diario.

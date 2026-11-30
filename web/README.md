@@ -9,7 +9,7 @@ App y API de Treasury Rail: Next.js 16, Tailwind 4, shadcn/ui, viem y Postgres (
 | `NEXT_PUBLIC_MODE` | Qué hace |
 | --- | --- |
 | `mock` (por defecto) | Simulador en el navegador con localStorage: depósitos, movimientos intercompany, rebalanceo, pagos en lote, operativas y el agente de colocación. No necesita wallet ni base de datos |
-| `chain` | `/dashboard` y `/mover` leen y operan el vault de Avalanche Fuji con la wallet del tesorero; la API registra y concilia cada préstamo en Postgres. Opcionalmente, la automatización con ventana de veto. El resto de las vistas sigue en modo simulado |
+| `chain` | `/dashboard` y `/mover` leen y operan el vault de Avalanche Fuji con la wallet del tesorero; la API registra y concilia cada préstamo en Postgres e indexa los eventos del vault. Opcionalmente, la automatización con ventana de veto, que se ejecuta en el servidor según la política de cada operativa. El resto de las vistas sigue en modo simulado |
 
 ## Ejecutar
 
@@ -25,25 +25,28 @@ Abrí http://localhost:3000/dashboard. Para el modo `chain`, copiá [`.env.examp
 ## Tests
 
 ```sh
-node --experimental-strip-types --test scripts/treasury-rail.test.mjs scripts/treasury-automation.test.mjs
+npm test
 ```
 
-Para el chequeo de tipos hacen falta los tipos que genera Next (`RouteContext`, `LayoutProps`):
+Para el chequeo de tipos hacen falta los tipos que genera Next (`RouteContext`, `LayoutProps`); el script los genera antes:
 
 ```sh
-npx next typegen && npx tsc --noEmit
+npm run typecheck
 ```
 
 ## Estructura
 
 | Ruta | Contenido |
 | --- | --- |
-| `src/app/` | Páginas (`/`, `/dashboard`, `/mover`, `/pagos`, `/operativas`, `/depositar`, `/agente`) y la API en `src/app/api/intercompany/` |
+| `src/app/` | Páginas (`/`, `/dashboard`, `/mover`, `/pagos`, `/operativas`, `/depositar`, `/agente`), la API en `src/app/api/intercompany/` y el cron en `src/app/api/cron/tesoreria/` |
 | `src/components/` | Landing, dashboard simulado, dashboard en Fuji, panel de automatización y agente |
 | `src/lib/treasury-rail.ts` | Simulador del vault, usado en modo `mock` y en los tests |
-| `src/lib/treasury-automation.ts` | Política de la automatización: cuándo proponer un préstamo y si sigue siendo válido |
-| `src/lib/server/` | Sesión con firma de wallet, acceso a Fuji, base de datos, conciliación y automatización |
-| `db/` | Migraciones de Postgres |
+| `src/lib/treasury-policy.ts` | Política de tesorería por operativa: la de la demo, la guardada en Postgres y la validación de la API |
+| `src/lib/treasury-automation.ts` | Cuándo proponer un préstamo, a qué operativa, desde cuál y si sigue siendo válido |
+| `src/lib/vault-events.ts` | Normalización y decodificación de los eventos del vault, y el plan de sincronización del indexador |
+| `src/lib/server/` | Sesión con firma de wallet, acceso a Fuji, base de datos, conciliación, automatización e indexador |
+| `db/` | Migraciones de Postgres (aplicarlas en orden) |
+| `vercel.json` | Cron diario de `/api/cron/tesoreria` |
 | `scripts/` | Tests con `node:test` |
 
 Los contratos están en [`../contracts`](../contracts/README.md).

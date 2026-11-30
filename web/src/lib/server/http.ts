@@ -1,3 +1,4 @@
+import { unstable_rethrow } from "next/navigation";
 import { NextResponse, type NextRequest } from "next/server";
 
 export class ApiError extends Error {
@@ -12,6 +13,8 @@ export async function respond(action: () => Promise<NextResponse>) {
   try {
     return await action();
   } catch (error) {
+    // Errores internos de Next (por ejemplo, cortar el prerender al leer cookies): no son fallas de la API.
+    unstable_rethrow(error);
     if (error instanceof ApiError) return json({ error: error.message }, error.status);
     console.error("Intercompany API failure", error instanceof Error ? error.name : "UnknownError", typeof error === "object" && error && "code" in error ? error.code : "");
     return json({ error: "No se pudo consultar Fuji o Postgres. Volvé a intentar." }, 503);
