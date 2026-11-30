@@ -38,8 +38,8 @@ npm run typecheck
 
 | Ruta | Contenido |
 | --- | --- |
-| `src/app/` | Landing (`/`), la API en `src/app/api/` (`intercompany/` y `cotizacion/avax`) y el cron en `src/app/api/cron/tesoreria/` |
-| `src/app/(app)/` | Secciones de la tesorería (`/dashboard`, `/mover`, `/pagos`, `/operativas`, `/depositar`, `/agente` y el detalle `/sociedades?id=N`) con un layout compartido |
+| `src/app/` | Landing (`/`), la API en `src/app/api/` (`intercompany/`, `cotizacion/avax` y la pública `publico/actividad`), la imagen Open Graph y el cron en `src/app/api/cron/tesoreria/` |
+| `src/app/(app)/` | Secciones de la tesorería (`/dashboard`, `/mover`, `/pagos`, `/operativas`, `/depositar`, `/agente`, el detalle `/sociedades?id=N` y la demo sin wallet en `/demo/*`) con un layout compartido |
 | `src/lib/treasury-view.ts` | Cálculos de la vista del grupo: salud de cada cuenta, posiciones intercompany, actividad e historia de saldos a partir de los eventos del vault, días de caja |
 | `src/app/dev/ui/` | Galería de componentes y estados. Solo responde con `npm run dev` |
 | `src/components/shell/` | Sidebar, header con red y wallet, sesión y conexión de la wallet |

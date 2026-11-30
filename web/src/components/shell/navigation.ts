@@ -18,9 +18,15 @@ export const sections: Section[] = [
   { id: "agente", name: "Agente de tesorería", icon: Activity, onChain: false },
 ];
 
-/** `/app` and unknown paths fall back to the group view. */
+/** `/demo/*` serves the simulator for every section, so the demo never asks for a wallet. */
+export function isDemoPath(pathname: string) {
+  return pathname === "/demo" || pathname.startsWith("/demo/");
+}
+
+/** `/app`, `/sociedades` and unknown paths fall back to the group view. */
 export function sectionFromPath(pathname: string): Section {
-  const id = pathname.split("/")[1];
+  const parts = pathname.split("/");
+  const id = parts[1] === "demo" ? parts[2] : parts[1];
   return sections.find(section => section.id === id) ?? sections[0];
 }
 

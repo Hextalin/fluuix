@@ -1,10 +1,11 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Address } from "viem";
 import { treasuryConfig } from "@/lib/config";
 import { ensureFuji, getWallet, isUserRejection, WalletUnavailableError } from "@/lib/wallet-client";
-import type { SectionId } from "./navigation";
+import { isDemoPath, type SectionId } from "./navigation";
 
 export type Session = { wallet: Address; roles: string[] };
 export type SessionStatus = "loading" | "anonymous" | "connected";
@@ -19,6 +20,12 @@ export type ConnectError = {
 type ShellValue = {
   /** The app runs against the Fuji vault. */
   chain: boolean;
+  /** The simulated demo under /demo: no wallet, even when the deploy runs against Fuji. */
+  demo: boolean;
+  /** `chain` and not in the demo: the page may read the vault and use the wallet. */
+  live: boolean;
+  /** Link to a section that keeps the visitor inside the demo when they are in it. */
+  sectionHref: (id: SectionId) => string;
   groupName: string;
   session: Session | null;
   sessionStatus: SessionStatus;
@@ -125,10 +132,13 @@ export function ShellProvider({ children }: { children: ReactNode }) {
     setBadges(current => current[id] === value ? current : { ...current, [id]: value });
   }, []);
 
+  const demo = isDemoPath(usePathname());
+  const sectionHref = useCallback((id: SectionId) => demo ? `/demo/${id}` : `/${id}`, [demo]);
+
   const value = useMemo<ShellValue>(() => ({
-    chain, groupName: treasuryConfig.groupName, session, sessionStatus, connecting, connectError,
+    chain, demo, live: chain && !demo, sectionHref, groupName: treasuryConfig.groupName, session, sessionStatus, connecting, connectError,
     connect, disconnect, signedOut, badges, setBadge,
-  }), [chain, session, sessionStatus, connecting, connectError, connect, disconnect, signedOut, badges, setBadge]);
+  }), [chain, demo, sectionHref, session, sessionStatus, connecting, connectError, connect, disconnect, signedOut, badges, setBadge]);
 
   return <ShellContext.Provider value={value}>{children}</ShellContext.Provider>;
 }

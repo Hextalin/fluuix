@@ -71,9 +71,9 @@ function WalletChip({ onChainPage }: { onChainPage: boolean }) {
 function ShellFrame({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const section = sectionFromPath(pathname);
-  const { chain, groupName, badges } = useShell();
+  const { chain, demo, live, groupName, badges, sectionHref } = useShell();
   const [menu, setMenu] = useState(false);
-  const onChainPage = chain && section.onChain;
+  const onChainPage = live && section.onChain;
 
   return <div className="demo-shell rail-shell">
     <aside className={`demo-sidebar rail-sidebar ${menu ? "mobile-expanded" : ""}`}>
@@ -82,19 +82,19 @@ function ShellFrame({ children }: { children: ReactNode }) {
       <button className="rail-menu" aria-label={menu ? "Cerrar navegación" : "Abrir navegación"} aria-expanded={menu} onClick={() => setMenu(!menu)}>{menu ? <X size={20}/> : <Menu size={20}/>}</button>
       <div className="workspace-switch">
         <span className="workspace-icon"><Building2 size={19}/></span>
-        <div>{groupName}<small>{chain ? `Avalanche Fuji · vault ${shortAddress(treasuryConfig.vaultAddress)}` : "Demo simulada"}</small></div>
+        <div>{groupName}<small>{live ? `Avalanche Fuji · vault ${shortAddress(treasuryConfig.vaultAddress)}` : "Demo simulada"}</small></div>
       </div>
       <span className="sidebar-label">TESORERÍA DEL GRUPO</span>
       <nav aria-label="Secciones de Treasury Rail">{sections.map(item => <Link
         key={item.id}
-        href={`/${item.id}`}
+        href={sectionHref(item.id)}
         aria-current={section.id === item.id ? "page" : undefined}
         className={section.id === item.id ? "active" : ""}
         onClick={() => setMenu(false)}
       >
         <item.icon size={18}/><span>{item.name}</span>
         {badges[item.id] !== undefined && <span className="nav-count">{badges[item.id]}</span>}
-        {chain && !item.onChain && <span className="ml-auto rounded border border-[#b7d19e33] px-1 text-[7px] tracking-wider text-[#8fa885] uppercase" title="Esta sección usa datos simulados">demo</span>}
+        {live && !item.onChain && <span className="ml-auto rounded border border-[#b7d19e33] px-1 text-[7px] tracking-wider text-[#8fa885] uppercase" title="Esta sección usa datos simulados">demo</span>}
       </Link>)}</nav>
       <div className="sidebar-bottom">
         <div className="demo-help"><Network size={19}/><strong>Muchas empresas. Una sola caja.</strong><p>Twin pone los pesos digitales.<br/>Vos ponés las reglas.</p><Link href="/#como-funciona">Conocé Treasury Rail <ArrowUpRight size={13}/></Link></div>
@@ -104,10 +104,10 @@ function ShellFrame({ children }: { children: ReactNode }) {
     <div className="demo-content">
       <header className="demo-header">
         <span>{groupName} <span>/</span> {section.name}</span>
-        <div><NetworkChip live={onChainPage}/>{chain && <WalletChip onChainPage={onChainPage}/>}</div>
+        <div><NetworkChip live={onChainPage}/>{live && <WalletChip onChainPage={onChainPage}/>}{chain && demo && <Link href="/dashboard" className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[#d6dfca] px-2.5 py-1 text-[10px] text-ink hover:bg-tint" title="Operar el vault en Avalanche Fuji. Necesitás una wallet con el rol de tesorero."><Wallet size={13}/> Entrar con wallet</Link>}</div>
       </header>
       <main className="demo-main rail-main">
-        {chain && !section.onChain && <div className="demo-disclaimer" role="note"><CircleHelp size={15}/><span>Esta pantalla usa datos simulados. {onChainSectionNames.join(" y ")} están conectadas a Avalanche Fuji.</span></div>}
+        {live && !section.onChain && <div className="demo-disclaimer" role="note"><CircleHelp size={15}/><span>Esta pantalla usa datos simulados. {onChainSectionNames.join(" y ")} están conectadas a Avalanche Fuji.</span></div>}
         {children}
       </main>
     </div>

@@ -33,7 +33,7 @@ export function ConnectWallet() {
     {connectError && <div className="form-error" role="alert">
       {connectError.kind === "no-wallet" ? <>
         <strong className="block font-medium">{connectError.message}</strong>
-        Instalá <a className="underline" href="https://core.app" target="_blank" rel="noreferrer">Core</a> o <a className="underline" href="https://metamask.io/download/" target="_blank" rel="noreferrer">MetaMask</a> para firmar en Avalanche Fuji. Mientras tanto, <Link className="underline" href="/operativas">Operativas</Link>, <Link className="underline" href="/pagos">Pagos</Link> y <Link className="underline" href="/depositar">Depositar</Link> funcionan con datos simulados.
+        Instalá <a className="underline" href="https://core.app" target="_blank" rel="noreferrer">Core</a> o <a className="underline" href="https://metamask.io/download/" target="_blank" rel="noreferrer">MetaMask</a> para firmar en Avalanche Fuji. Mientras tanto, podés recorrer todo en la <Link className="underline" href="/demo/dashboard">demo simulada</Link>, sin wallet.
       </> : connectError.kind === "no-role" && connectError.wallet ? <>
         <strong className="block font-medium">Esta wallet no tiene el rol TESORERO en el vault.</strong>
         <span className="mt-1 flex flex-wrap items-center gap-1">Wallet <Address address={connectError.wallet}/> · vault <Address address={treasuryConfig.vaultAddress}/></span>
