@@ -26,6 +26,8 @@ export type ChainSnapshot = {
   vault: `0x${string}`;
   operativas: ChainAccount[];
   operations: ChainOperation[];
+  /** Server-side median of the measured confirmation times (migration 005), or null. */
+  settlement?: { medianMs: number; count: number } | null;
 };
 
 export const operationReference = (id: string) => `FLX:${id}`;
@@ -49,3 +51,8 @@ export function passedChecks(stage: "none" | "transaction" | "reverted" | "confi
 }
 
 export type ConfirmationResult = { operation: ChainOperation; pending: boolean; checks: ReconciliationCheck[] };
+
+/** Confirmation time sent by the browser with the hash, in whole milliseconds, if it is plausible (up to 10 minutes). */
+export function settlementMsFrom(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 600_000 ? Math.round(value) : null;
+}

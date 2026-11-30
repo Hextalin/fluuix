@@ -95,3 +95,37 @@ export async function consumeChallenge(nonce: string, expiresAt: number) {
   );
   return result.rowCount === 1;
 }
+
+/** Undefined column or table: migration 005 (or an older one) is not applied yet. */
+function missingSchema(error: unknown) {
+  return typeof error === "object" && error !== null && "code" in error && (error.code === "42703" || error.code === "42P01");
+}
+
+/** Stores the confirmation time the treasurer's browser measured. Before migration 005 it does nothing. */
+export async function recordSettlementTime(vault: string, id: string, milliseconds: number) {
+  try {
+    await database().query(
+      "UPDATE intercompany_operations SET settlement_ms = $3 WHERE vault_address = $1 AND id = $2 AND status = 'confirmed' AND settlement_ms IS NULL",
+      [vault, id, milliseconds],
+    );
+  } catch (error) {
+    if (!missingSchema(error)) throw error;
+  }
+}
+
+/** Median confirmation time of the last 20 measured movements of the vault, or null without data or migration 005. */
+export async function settlementMedian(vault: string): Promise<{ medianMs: number; count: number } | null> {
+  try {
+    const { rows } = await database().query<{ median: number | null; count: string }>(
+      `SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY settlement_ms) AS median, count(*) AS count
+        FROM (SELECT settlement_ms FROM intercompany_operations
+          WHERE vault_address = $1 AND settlement_ms IS NOT NULL ORDER BY confirmed_at DESC LIMIT 20) recent`,
+      [vault],
+    );
+    const count = Number(rows[0]?.count ?? 0);
+    return count > 0 && rows[0].median !== null ? { medianMs: Math.round(Number(rows[0].median)), count } : null;
+  } catch (error) {
+    if (missingSchema(error)) return null;
+    throw error;
+  }
+}

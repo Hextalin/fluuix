@@ -32,11 +32,14 @@ function storedHash(vault: string, id: string, hash?: Hash | null) {
   } catch { return ""; }
 }
 
-/** Ask the server to reconcile a hash, retrying while Fuji has not indexed it yet. */
-async function reconcile(vault: string, id: string, hash: Hash, attempts: number, delay = 1800) {
+/**
+ * Ask the server to reconcile a hash, retrying while Fuji has not indexed it yet. `settlementMs` is the
+ * confirmation time measured here, stored for the group's median (migration 005).
+ */
+async function reconcile(vault: string, id: string, hash: Hash, attempts: number, delay = 1800, settlementMs?: number) {
   let result: ConfirmationResult | null = null;
   for (let attempt = 0; attempt < attempts; attempt++) {
-    result = await api<ConfirmationResult>(`/${id}/confirmacion`, { hash });
+    result = await api<ConfirmationResult>(`/${id}/confirmacion`, settlementMs === undefined ? { hash } : { hash, settlementMs });
     if (!result.pending) {
       storedHash(vault, id, null);
       return result;
@@ -203,18 +206,22 @@ function ConnectedTreasury({ view, automation }: { view: "dashboard" | "mover"; 
 
         phase = "confirm";
         update({ phase, hash });
+        let measured: number | undefined;
         try {
           const receipt = await reader.waitForTransactionReceipt({ hash, pollingInterval: 250, timeout: 90_000 });
           const seconds = (performance.now() - sentAt) / 1000;
           update({ confirmation: {
             block: receipt.blockNumber, seconds, fee: receipt.gasUsed * receipt.effectiveGasPrice, reverted: receipt.status === "reverted",
           } });
-          if (receipt.status === "success") saveSettlement(current.vault, { hash, seconds });
+          if (receipt.status === "success") {
+            saveSettlement(current.vault, { hash, seconds });
+            measured = Math.round(seconds * 1000);
+          }
         } catch { /* The server still checks the receipt below. */ }
 
         phase = "reconcile";
         update({ phase });
-        const result = await reconcile(current.vault, operation.id, hash, 6, 1200);
+        const result = await reconcile(current.vault, operation.id, hash, 6, 1200, measured);
         if (result) update({ checks: result.checks });
         if (result && !result.pending) {
           const settled = result.operation.status === "confirmed" ? "confirmed" : "reverted";

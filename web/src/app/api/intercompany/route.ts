@@ -2,14 +2,16 @@ import type { NextRequest } from "next/server";
 import { json, readJson, respond } from "@/lib/server/http";
 import { authorize } from "@/lib/server/wallet-session";
 import { readOperativas } from "@/lib/server/fuji";
-import { listOperations } from "@/lib/server/intercompany-db";
+import { listOperations, settlementMedian } from "@/lib/server/intercompany-db";
 import { prepareOperation } from "@/lib/server/intercompany-service";
 
 export function GET(request: NextRequest) {
   return respond(async () => {
     const access = await authorize(request);
-    const [operativas, operations] = await Promise.all([readOperativas(access), listOperations(access.vault)]);
-    return json({ wallet: access.wallet, vault: access.vault, operativas, operations });
+    const [operativas, operations, settlement] = await Promise.all([
+      readOperativas(access), listOperations(access.vault), settlementMedian(access.vault).catch(() => null),
+    ]);
+    return json({ wallet: access.wallet, vault: access.vault, operativas, operations, settlement });
   });
 }
 

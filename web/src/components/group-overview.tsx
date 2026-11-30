@@ -52,7 +52,11 @@ export function GroupOverview({ snapshot, automationPanel, version = 0 }: { snap
   const total = snapshot.operativas.reduce((sum, account) => sum + BigInt(account.saldo), BigInt(0));
   const eventList = events.status === "ready" ? events.events : null;
   const history = eventList ? balanceHistory(total, eventList, 30, now).map(point => point.balance) : null;
-  const settlement = median(settlements.map(item => item.seconds));
+  // The group's median (server, migration 005) wins over what this browser measured.
+  const settlement = snapshot.settlement ? snapshot.settlement.medianMs / 1000 : median(settlements.map(item => item.seconds));
+  const settlementFoot = snapshot.settlement
+    ? `Mediana de ${snapshot.settlement.count === 1 ? "el último movimiento" : `los últimos ${snapshot.settlement.count} movimientos`} del grupo`
+    : `Mediana de ${settlements.length === 1 ? "tu último movimiento" : `tus últimos ${settlements.length} movimientos`}, medida en este navegador`;
   const netLines = [...positions.entries()].filter(([, position]) => position.net !== BigInt(0))
     .sort(([, a], [, b]) => (b.net < 0 ? -b.net : b.net) > (a.net < 0 ? -a.net : a.net) ? 1 : -1).slice(0, 3);
 
@@ -94,7 +98,7 @@ export function GroupOverview({ snapshot, automationPanel, version = 0 }: { snap
         <strong className="text-2xl font-medium tabular-nums">{loans.count}</strong>
         {loans.count > 0 && <span className="ml-2 text-xs text-sage">· {compactAmount(loans.capital)} {token}</span>}
       </Kpi>
-      <Kpi label="Liquidación medida" foot={settlement === null ? <>Se mide en tu próximo movimiento. <Link className="underline" href="/mover">Mover caja</Link></> : `Mediana de ${settlements.length === 1 ? "tu último movimiento" : `tus últimos ${settlements.length} movimientos`}, medida en este navegador`}>
+      <Kpi label="Liquidación medida" foot={settlement === null ? <>Se mide en tu próximo movimiento. <Link className="underline" href="/mover">Mover caja</Link></> : settlementFoot}>
         <strong className="text-2xl font-medium tabular-nums">{settlement === null ? "—" : `${settlement < 0.1 ? "< 0,1" : secondsFormat.format(settlement)} s`}</strong>
       </Kpi>
     </section>
