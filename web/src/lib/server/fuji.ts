@@ -1,4 +1,4 @@
-import { createPublicClient, erc20Abi, http, isAddress, keccak256, stringToHex, zeroAddress, type Address } from "viem";
+import { createPublicClient, erc20Abi, http, isAddress, keccak256, stringToHex, zeroAddress, zeroHash, type Address } from "viem";
 import { avalancheFuji } from "viem/chains";
 import { treasuryConfig } from "../config";
 import { vaultAbi } from "../vault-abi";
@@ -29,6 +29,12 @@ export async function requireTreasurer(vault: Address, wallet: Address) {
   if (!allowed) throw new ApiError(403, "Esta wallet no tiene el rol TESORERO en el vault.");
 }
 
+/** Roles shown in the app header. Call after `requireTreasurer`, which already checked TESORERO. */
+export async function readRoles(vault: Address, wallet: Address) {
+  const admin = await fuji.readContract({ address: vault, abi: vaultAbi, functionName: "hasRole", args: [zeroHash, wallet] });
+  return admin ? ["TESORERO", "ADMIN"] : ["TESORERO"];
+}
+
 export async function readOperativas(settings: ReturnType<typeof vaultSettings>) {
   const { vault, token } = settings;
   const [vaultToken, decimals, operativas] = await Promise.all([
@@ -39,5 +45,7 @@ export async function readOperativas(settings: ReturnType<typeof vaultSettings>)
   if (vaultToken.toLowerCase() !== token || decimals !== 18) {
     throw new ApiError(503, "El vault debe usar el token ARGt configurado con 18 decimales.");
   }
-  return operativas.flatMap((op, id) => op.activa ? [{ id, nombre: op.nombre, saldo: op.saldo.toString() }] : []);
+  return operativas.flatMap((op, id) => op.activa ? [{
+    id, nombre: op.nombre, saldo: op.saldo.toString(), minimo: op.minimo.toString(), objetivo: op.objetivo.toString(),
+  }] : []);
 }

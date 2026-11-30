@@ -3,14 +3,35 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ArrowUpRight, Clock3, Sparkles } from "lucide-react";
-import { treasuryConfig } from "@/lib/config";
-import { formatRate, snowtraceTransaction } from "@/lib/intercompany";
+import { formatRate } from "@/lib/intercompany";
 import { scenarios, type ActivityScenario, type AutomationMode, type AutomationRun } from "@/lib/treasury-automation";
-import { formatArgt } from "@/lib/treasury-rail";
+import { Money } from "./treasury/money";
+import { StatusBadge } from "./treasury/status-badge";
+import { StepList, type Step } from "./treasury/step-list";
+import { TxLink } from "./treasury/tx-link";
 
-const statusNames = { scheduled: "Programado", vetoed: "Vetado", skipped: "Sin movimiento", submitted: "Procesando en Fuji", confirmed: "Confirmado", reverted: "Revertido" };
 const thresholdNames = { ai: "Umbral de IA", fixed: "Regla fija", simulated: "Umbral simulado" };
 const isActive = (run: AutomationRun) => run.status === "scheduled" || run.status === "submitted";
+const clockTime = new Intl.DateTimeFormat("es-AR", { timeZone: "America/Argentina/Buenos_Aires", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
+
+/** The same steps as a manual movement, with the veto window in between. */
+function runSteps(run: AutomationRun, seconds: number): Step[] {
+  const sent = run.status === "submitted" || run.status === "confirmed" || run.status === "reverted";
+  const vetoed = run.status === "vetoed";
+  return [
+    { id: "proposal", title: "Propuesto por el agente", state: "done",
+      detail: `${thresholdNames[run.thresholdSource]}. La política fijó el monto y la cuenta de origen.` },
+    { id: "veto", title: "Ventana de veto", state: run.status === "scheduled" ? "current" : "done",
+      detail: run.status === "scheduled"
+        ? `Se ejecuta a las ${run.executeAt ? clockTime.format(new Date(run.executeAt)) : "—"} si nadie lo veta${seconds > 0 ? ` (faltan ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")})` : ""}.`
+        : vetoed ? "Lo vetaste: no se movieron fondos." : "Nadie lo vetó. El servidor revalidó los saldos antes de firmar." },
+    { id: "send", title: "Firmado y enviado", state: sent ? "done" : vetoed ? "skipped" : "todo",
+      detail: sent && run.txHash ? <TxLink hash={run.txHash} showHash/> : "Lo firma la wallet de automatización." },
+    { id: "settle", title: "Confirmado y conciliado",
+      state: run.status === "confirmed" ? "done" : run.status === "reverted" ? "error" : run.status === "submitted" ? "current" : vetoed ? "skipped" : "todo",
+      detail: run.status === "reverted" ? "La transacción se revirtió en Fuji." : "Queda en el registro intercompany con su referencia FLX." },
+  ];
+}
 
 class AutomationError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
@@ -104,7 +125,6 @@ export default function TreasuryAutomationPanel({ balance, onSettled }: { balanc
   }
 
   const activity = active?.activity ?? scenarios[scenario];
-  const url = latest?.status === "confirmed" ? snowtraceTransaction(latest.txHash ?? undefined, treasuryConfig.explorerUrl) : null;
   return <section className="rail-form-panel treasury-automation" aria-labelledby="treasury-automation-title">
     <div className="form-section-title"><span className="dialog-icon"><Sparkles size={19}/></span><div>
       <span className="eyebrow">TESORERÍA AUTÓNOMA</span><h2 id="treasury-automation-title">Anticipá faltantes de caja</h2>
@@ -113,7 +133,7 @@ export default function TreasuryAutomationPanel({ balance, onSettled }: { balanc
     <div className="treasury-signals" aria-label="Señales de Palermo">
       <div><span>Tráfico · Datos de demo</span><strong>{activityChange(activity.traffic, activity.usualTraffic)}</strong></div>
       <div><span>Ventas · Datos de demo</span><strong>{activityChange(activity.sales, activity.usualSales)}</strong></div>
-      <div><span>Saldo de Palermo · Fuji</span><strong>{balance === undefined ? "—" : `${formatArgt(balance, 18)} mARGt`}</strong></div>
+      <div><span>Saldo de Palermo · Fuji</span><strong>{balance === undefined ? "—" : <Money value={balance} decimals={18}/>}</strong></div>
     </div>
     <div className="form-columns">
       <label>Actividad · última hora<select value={active?.scenario ?? scenario} disabled={busy || Boolean(active)} onChange={event => setScenario(event.target.value as ActivityScenario)}><option value="surge">Pico de tráfico y ventas</option><option value="normal">Actividad habitual</option></select></label>
@@ -121,11 +141,11 @@ export default function TreasuryAutomationPanel({ balance, onSettled }: { balanc
     </div>
     {error && <p className="form-error" role="alert">{error}</p>}
     {latest && <div className="treasury-decision" aria-live="polite">
-      <span className="eyebrow">{statusNames[latest.status]} · {thresholdNames[latest.thresholdSource]}</span>
+      <div className="flex flex-wrap items-center gap-2"><StatusBadge kind="run" status={latest.status}/><span className="eyebrow">{thresholdNames[latest.thresholdSource]}</span></div>
       <p>{latest.explanation}</p>
-      {latest.loan && <strong>{latest.loan.sourceName} → {latest.loan.destinationName} · {formatArgt(latest.loan.amount, 18)} mARGt · {formatRate(latest.loan.rateBps)}</strong>}
+      {latest.loan && <strong>{latest.loan.sourceName} → {latest.loan.destinationName} · <Money value={latest.loan.amount} decimals={18}/> · {formatRate(latest.loan.rateBps)}</strong>}
+      {latest.loan && <StepList steps={runSteps(latest, latest.id === active?.id ? seconds : 0)} compact/>}
       {latest.result && <p>{latest.result}</p>}
-      {url && <a className="row-link" href={url} target="_blank" rel="noreferrer">Ver en Snowtrace <ArrowUpRight size={14}/></a>}
     </div>}
     <div className="treasury-automation-actions">
       {active ? <>
@@ -134,7 +154,7 @@ export default function TreasuryAutomationPanel({ balance, onSettled }: { balanc
       </> : <button className="button button-dark" disabled={!ready || busy} onClick={() => void submit({ action: "evaluate", scenario, mode })}>{busy ? "Evaluando señales…" : "Evaluar tesorería"}</button>}
       <small>Mantené esta pestaña abierta para ejecutar al vencer el plazo.</small>
     </div>
-    {runs.length > 1 && <details className="treasury-history"><summary>Evaluaciones anteriores</summary><ul>{runs.filter(run => run.id !== latest?.id).map(run => <li key={run.id}><strong>{statusNames[run.status]}</strong> · {run.explanation} {run.result}</li>)}</ul></details>}
+    {runs.length > 1 && <details className="treasury-history"><summary>Evaluaciones anteriores</summary><ul>{runs.filter(run => run.id !== latest?.id).map(run => <li key={run.id}><StatusBadge kind="run" status={run.status}/> {run.explanation} {run.result}</li>)}</ul></details>}
     <Link className="row-link" href="/agente">Ver simulación de colocación de excedentes <ArrowUpRight size={12}/></Link>
   </section>;
 }

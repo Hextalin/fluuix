@@ -1,40 +1,27 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowDownUp, ArrowUpRight, Building2, CircleHelp, Wallet } from "lucide-react";
-import { createWalletClient, custom, type EIP1193Provider, type Hash } from "viem";
+import { ArrowDownUp, CircleHelp, RefreshCw } from "lucide-react";
+import type { Hash } from "viem";
 import { avalancheFuji } from "viem/chains";
-import { operationReference, transactionHashPattern, type ChainOperation, type ChainSnapshot } from "@/lib/intercompany-api";
-import { formatRate, intercompanyLabels, parseRateBps, snowtraceTransaction, type IntercompanyTerms } from "@/lib/intercompany";
+import { operationReference, transactionHashPattern, type ChainOperation, type ChainSnapshot, type ConfirmationResult } from "@/lib/intercompany-api";
+import { api, RequestError, saveSettlement } from "@/lib/intercompany-client";
+import { intercompanyLabels, parseRateBps, type IntercompanyTerms } from "@/lib/intercompany";
 import { treasuryConfig } from "@/lib/config";
-import { dateArgentina, formatArgt, parseArgt } from "@/lib/treasury-rail";
+import { formatArgt, parseArgt } from "@/lib/treasury-rail";
 import { vaultAbi } from "@/lib/vault-abi";
+import { ensureFuji, getReader, getWallet, isUserRejection } from "@/lib/wallet-client";
 import { PALERMO_ID } from "@/lib/treasury-automation";
+import { Address } from "./treasury/address";
+import { AmountInput } from "./treasury/amount-input";
+import { ChainRegister } from "./treasury/chain-register";
+import { TxExplainer, TxProgress, type TxPhase, type TxState } from "./treasury/tx-progress";
+import { ConnectWallet } from "./shell/connect-wallet";
+import { useShell } from "./shell/shell-context";
+import { GroupOverview } from "./group-overview";
 import TreasuryAutomationPanel from "./treasury-automation-panel";
 
-const apiRoot = "/api/intercompany";
-const statusNames = { pending: "Por firmar / sin hash", submitted: "Enviada", confirmed: "Confirmada", reverted: "Revertida" };
-
-class RequestError extends Error {
-  constructor(readonly status: number, message: string) { super(message); }
-}
-
-async function api<T>(path = "", body?: object): Promise<T> {
-  const response = await fetch(apiRoot + path, {
-    cache: "no-store",
-    ...(body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}),
-  });
-  const data = await response.json();
-  if (!response.ok) throw new RequestError(response.status, data.error ?? "No se pudo completar la solicitud.");
-  return data;
-}
-
-function getWallet() {
-  const provider = (window as Window & { ethereum?: EIP1193Provider }).ethereum;
-  if (!provider) throw new Error("Abrí la app en un navegador con una wallet compatible con Avalanche.");
-  return createWalletClient({ chain: avalancheFuji, transport: custom(provider, { retryCount: 0 }) });
-}
+const token = treasuryConfig.tokenSymbol;
 
 function storedHash(vault: string, id: string, hash?: Hash | null) {
   const key = `fluuix-fuji:${vault}:${id}`;
@@ -45,53 +32,101 @@ function storedHash(vault: string, id: string, hash?: Hash | null) {
   } catch { return ""; }
 }
 
-function Register({ operations, tokenLabel }: { operations: ChainOperation[]; tokenLabel: string }) {
-  return <section className="payments-panel intercompany-panel">
-    <div className="payments-heading"><div><h2>Registro intercompany</h2><p>Movimientos preparados y conciliados con el vault de Fuji.</p></div></div>
-    <div className="table-scroll">{operations.length ? <table>
-      <thead><tr><th>ORIGEN</th><th>DESTINO</th><th>TIPO</th><th>CAPITAL</th><th>INTERÉS</th><th>FECHA · ARGENTINA</th><th>ESTADO</th><th>SNOWTRACE</th></tr></thead>
-      <tbody>{operations.map(operation => {
-        const url = operation.status === "confirmed" && operation.txHash
-          ? snowtraceTransaction(operation.txHash, treasuryConfig.explorerUrl) : null;
-        return <tr key={operation.id}><td>{operation.sourceName}</td><td>{operation.destinationName}</td>
-          <td title={operation.note}>{intercompanyLabels[operation.terms.kind]}</td><td>{formatArgt(operation.amount, 18)} {tokenLabel}</td>
-          <td>{operation.terms.rateBps !== undefined ? formatRate(operation.terms.rateBps) : "—"}</td>
-          <td>{dateArgentina(operation.confirmedAt ?? operation.createdAt)}</td><td>{statusNames[operation.status]}</td>
-          <td>{url ? <a className="row-link" href={url} target="_blank" rel="noreferrer">Ver transacción <ArrowUpRight size={12}/></a> : "—"}</td>
-        </tr>;
-      })}</tbody>
-    </table> : <div className="empty-state"><h3>El primer movimiento aparecerá acá.</h3></div>}</div>
-  </section>;
+/** Ask the server to reconcile a hash, retrying while Fuji has not indexed it yet. */
+async function reconcile(vault: string, id: string, hash: Hash, attempts: number, delay = 1800) {
+  let result: ConfirmationResult | null = null;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    result = await api<ConfirmationResult>(`/${id}/confirmacion`, { hash });
+    if (!result.pending) {
+      storedHash(vault, id, null);
+      return result;
+    }
+    if (attempt + 1 < attempts) await new Promise(resolve => setTimeout(resolve, delay));
+  }
+  return result;
+}
+
+export function Loading({ view }: { view: "dashboard" | "mover" }) {
+  return <div role="status" aria-label="Leyendo el vault en Fuji">
+    {view === "dashboard" ? <div className="operations-grid rail-chain-operations">{[0, 1, 2].map(index => <div key={index} className="h-[132px] animate-pulse rounded-xl bg-[#e9efe1]"/>)}</div>
+      : <div className="h-80 max-w-[700px] animate-pulse rounded-xl bg-[#e9efe1]"/>}
+  </div>;
 }
 
 export default function ChainIntercompany({ view, automation = false }: { view: "dashboard" | "mover"; automation?: boolean }) {
+  const { session, sessionStatus } = useShell();
+  return <>
+    <div className="dashboard-heading"><div><span className="eyebrow">FLUUIX / TREASURY RAIL</span>
+      <h1>{view === "mover" ? "Movimiento intercompany" : "Tesorería del grupo"}</h1>
+      <p>{view === "mover" ? "Prepará las condiciones y firmá la transferencia desde tu wallet." : "Saldos del vault y registro conciliado en Avalanche Fuji."}</p></div>
+    </div>
+    {sessionStatus === "loading" ? <Loading view={view}/>
+      : session ? <ConnectedTreasury key={session.wallet} view={view} automation={automation}/>
+        : <ConnectWallet/>}
+  </>;
+}
+
+function ConnectedTreasury({ view, automation }: { view: "dashboard" | "mover"; automation: boolean }) {
+  const { signedOut } = useShell();
   const [snapshot, setSnapshot] = useState<ChainSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [tx, setTx] = useState<TxState | null>(null);
   const [kind, setKind] = useState<IntercompanyTerms["kind"]>("loan");
+  const [sourceId, setSourceId] = useState("");
+  const [destinationId, setDestinationId] = useState("");
   const [recoveryId, setRecoveryId] = useState("");
   const [recoveryHash, setRecoveryHash] = useState("");
   const lock = useRef(false);
+
+  const fail = useCallback((error: unknown, fallback: string) => {
+    if (error instanceof RequestError && error.status === 401) signedOut();
+    setError(error instanceof Error ? error.message : fallback);
+  }, [signedOut]);
+
   const refreshSnapshot = useCallback(async () => {
     try {
       setSnapshot(await api<ChainSnapshot>());
     } catch (error) {
-      if (error instanceof RequestError && error.status === 401) setSnapshot(null);
-      setError(error instanceof Error ? error.message : "No se pudieron actualizar los saldos.");
+      fail(error, "No se pudieron actualizar los saldos.");
     }
-  }, []);
+  }, [fail]);
 
   useEffect(() => {
     let active = true;
+    /** Operations sent from a tab that closed before reconciling: retry them once, quietly. */
+    async function resume(current: ChainSnapshot) {
+      const open = current.operations
+        .filter(op => op.status === "pending" || op.status === "submitted")
+        .map(op => ({ op, hash: op.txHash || storedHash(current.vault, op.id) }))
+        .filter(({ hash }) => transactionHashPattern.test(hash));
+      if (!open.length) return;
+      setMessage(`Retomando ${open.length === 1 ? "1 operación que había" : `${open.length} operaciones que habían`} quedado sin conciliar…`);
+      let settled = 0;
+      for (const { op, hash } of open) {
+        const result = await reconcile(current.vault, op.id, hash as Hash, 1).catch(() => null);
+        if (result && !result.pending) settled++;
+      }
+      if (!active) return;
+      setSnapshot(await api<ChainSnapshot>());
+      setMessage(settled === open.length
+        ? `Se ${settled === 1 ? "concilió 1 operación pendiente" : `conciliaron ${settled} operaciones pendientes`}.`
+        : "Hay transacciones que Fuji todavía no confirmó. Se vuelven a verificar la próxima vez que abras la app.");
+    }
     api<ChainSnapshot>().then(data => {
-      if (active) setSnapshot(data);
+      if (!active) return;
+      setSnapshot(data);
+      setLoading(false);
+      void resume(data).catch(() => { if (active) setMessage(""); });
     }).catch(error => {
-      if (active && (!(error instanceof RequestError) || error.status !== 401)) setError(error.message);
-    }).finally(() => { if (active) setLoading(false); });
+      if (!active) return;
+      fail(error, "No se pudo leer el vault en Fuji.");
+      setLoading(false);
+    });
     return () => { active = false; };
-  }, []);
+  }, [fail]);
 
   async function run(action: () => Promise<void>) {
     if (lock.current) return;
@@ -102,72 +137,86 @@ export default function ChainIntercompany({ view, automation = false }: { view: 
     try {
       await action();
     } catch (error) {
-      if (error instanceof RequestError && error.status === 401) setSnapshot(null);
-      setError(error instanceof Error ? error.message : "No se pudo completar la operación.");
+      fail(error, "No se pudo completar la operación.");
     } finally {
       setBusy(false);
       lock.current = false;
     }
   }
 
-  async function connect() {
-    const walletClient = getWallet();
-    const [wallet] = await walletClient.requestAddresses();
-    if (!wallet) throw new Error("Seleccioná una cuenta en tu wallet.");
-    if (await walletClient.getChainId() !== avalancheFuji.id) {
-      await walletClient.switchChain({ id: avalancheFuji.id });
-    }
-    const { message } = await api<{ message: string }>("/session", { wallet });
-    const signature = await walletClient.signMessage({ account: wallet, message });
-    await api("/session", { wallet, signature });
-    setSnapshot(await api<ChainSnapshot>());
-  }
-
-  async function reconcile(current: ChainSnapshot, id: string, hash: Hash, attempts: number) {
-    for (let attempt = 0; attempt < attempts; attempt++) {
-      const result = await api<{ operation: ChainOperation; pending: boolean }>(`/${id}/confirmacion`, { hash });
-      if (!result.pending) {
-        storedHash(current.vault, id, null);
-        setRecoveryId("");
-        setRecoveryHash("");
-        setMessage(result.operation.status === "confirmed" ? "Movimiento confirmado en Avalanche Fuji." : "La transacción fue revertida en Fuji.");
-        setSnapshot(await api<ChainSnapshot>());
-        return;
-      }
-      if (attempt + 1 < attempts) await new Promise(resolve => setTimeout(resolve, 1800));
-    }
-    setMessage("Fuji todavía está procesando el hash. Podés volver a verificarlo desde Conciliar transacción.");
-    setSnapshot(await api<ChainSnapshot>());
-  }
-
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!snapshot) return;
+    if (!snapshot || lock.current) return;
     const current = snapshot;
     const fields = new FormData(event.currentTarget);
+    const source = current.operativas.find(op => String(op.id) === sourceId);
+    const destination = current.operativas.find(op => String(op.id) === destinationId);
+    const amount = String(fields.get("amount"));
+    const rate = String(fields.get("rate") ?? "");
+    const summary = `${intercompanyLabels[kind]} · ${source?.nombre ?? "?"} → ${destination?.nombre ?? "?"} · ${amount} ${token}${kind === "loan" && rate ? ` · ${rate}% TNA` : ""}`;
+    let phase: TxPhase = "prepare";
+    const update = (patch: Partial<TxState>) => setTx(previous => previous && { ...previous, ...patch });
+    setTx({ summary, phase, checks: [] });
+
     void run(async () => {
-      const walletClient = getWallet();
-      const [account] = await walletClient.getAddresses();
-      if (account?.toLowerCase() !== current.wallet.toLowerCase()) throw new Error("Seleccioná en la wallet la cuenta con la que iniciaste sesión.");
-      if (await walletClient.getChainId() !== avalancheFuji.id) throw new Error("Seleccioná Avalanche Fuji en tu wallet.");
-      const amount = String(fields.get("amount"));
-      parseArgt(amount);
-      const terms: IntercompanyTerms = kind === "loan" ? { kind, rateBps: parseRateBps(String(fields.get("rate"))) } : { kind };
-      const { operation } = await api<{ operation: ChainOperation }>("", {
-        id: crypto.randomUUID(), sourceId: Number(fields.get("source")), destinationId: Number(fields.get("destination")),
-        amount, terms, note: fields.get("note"),
-      });
-      setSnapshot({ ...current, operations: [operation, ...current.operations] });
-      setRecoveryId(operation.id);
-      setRecoveryHash("");
-      const hash = await walletClient.writeContract({
-        account, chain: avalancheFuji, address: current.vault, abi: vaultAbi, functionName: "transferirInterno",
-        args: [BigInt(operation.sourceId), BigInt(operation.destinationId), BigInt(operation.amount), operationReference(operation.id)],
-      });
-      storedHash(current.vault, operation.id, hash);
-      setRecoveryHash(hash);
-      setMessage(`Transacción enviada a Fuji. Hash: ${hash}`);
-      await reconcile(current, operation.id, hash, 4);
+      try {
+        const walletClient = getWallet();
+        const [account] = await walletClient.getAddresses();
+        if (account?.toLowerCase() !== current.wallet.toLowerCase()) throw new Error("Seleccioná en la wallet la cuenta con la que iniciaste sesión.");
+        await ensureFuji(walletClient);
+        parseArgt(amount);
+        const terms: IntercompanyTerms = kind === "loan" ? { kind, rateBps: parseRateBps(rate) } : { kind };
+        const { operation } = await api<{ operation: ChainOperation }>("", {
+          id: crypto.randomUUID(), sourceId: Number(sourceId), destinationId: Number(destinationId),
+          amount, terms, note: fields.get("note"),
+        });
+        setSnapshot(previous => previous && { ...previous, operations: [operation, ...previous.operations] });
+        setRecoveryId(operation.id);
+        setRecoveryHash("");
+
+        phase = "sign";
+        update({ phase, reference: operationReference(operation.id) });
+        const reader = getReader();
+        const request = {
+          account, address: current.vault, abi: vaultAbi, functionName: "transferirInterno",
+          args: [BigInt(operation.sourceId), BigInt(operation.destinationId), BigInt(operation.amount), operationReference(operation.id)],
+        } as const;
+        try {
+          const [gas, gasPrice] = await Promise.all([reader.estimateContractGas(request), reader.getGasPrice()]);
+          update({ estimatedFee: gas * gasPrice });
+        } catch { /* The wallet shows its own estimate. */ }
+        const hash = await walletClient.writeContract({ ...request, chain: avalancheFuji });
+        const sentAt = performance.now();
+        storedHash(current.vault, operation.id, hash);
+        setRecoveryHash(hash);
+
+        phase = "confirm";
+        update({ phase, hash });
+        try {
+          const receipt = await reader.waitForTransactionReceipt({ hash, pollingInterval: 250, timeout: 90_000 });
+          const seconds = (performance.now() - sentAt) / 1000;
+          update({ confirmation: {
+            block: receipt.blockNumber, seconds, fee: receipt.gasUsed * receipt.effectiveGasPrice, reverted: receipt.status === "reverted",
+          } });
+          if (receipt.status === "success") saveSettlement(current.vault, { hash, seconds });
+        } catch { /* The server still checks the receipt below. */ }
+
+        phase = "reconcile";
+        update({ phase });
+        const result = await reconcile(current.vault, operation.id, hash, 6, 1200);
+        if (result) update({ checks: result.checks });
+        if (result && !result.pending) {
+          const settled = result.operation.status === "confirmed" ? "confirmed" : "reverted";
+          update({ phase: "done", settled });
+        }
+        setSnapshot(await api<ChainSnapshot>());
+      } catch (error) {
+        const message = isUserRejection(error)
+          ? "Rechazaste la firma en la wallet. El movimiento quedó registrado sin enviar; podés prepararlo de nuevo."
+          : error instanceof Error ? error.message : "No se pudo completar el movimiento.";
+        update({ error: { phase, message } });
+        if (error instanceof RequestError && error.status === 401) signedOut();
+      }
     });
   }
 
@@ -178,59 +227,68 @@ export default function ChainIntercompany({ view, automation = false }: { view: 
     void run(async () => {
       const hash = recoveryHash.trim();
       if (!recoveryId || !transactionHashPattern.test(hash)) throw new Error("Elegí una operación e ingresá su hash de Fuji.");
-      await reconcile(current, recoveryId, hash as Hash, 2);
+      const result = await reconcile(current.vault, recoveryId, hash as Hash, 2);
+      if (result && !result.pending) {
+        setRecoveryId("");
+        setRecoveryHash("");
+        setMessage(result.operation.status === "confirmed" ? "Movimiento conciliado con Avalanche Fuji." : "La transacción fue revertida en Fuji.");
+      } else {
+        setMessage("Fuji todavía está procesando el hash. Volvé a verificarlo en unos segundos.");
+      }
+      setSnapshot(await api<ChainSnapshot>());
     });
   }
 
-  const open = snapshot?.operations.filter(op => op.status === "pending" || op.status === "submitted") ?? [];
-  const tokenLabel = automation ? "mARGt" : "ARGt";
-  return <main className="rail-main rail-chain-page">
-    <header className="rail-chain-header"><Link className="brand" href="/">fluuix</Link>
-      <nav aria-label="Tesorería en Fuji"><Link href="/dashboard" aria-current={view === "dashboard" ? "page" : undefined}>Vista del grupo</Link><Link href="/mover" aria-current={view === "mover" ? "page" : undefined}>Mover caja</Link></nav>
-      <span className="mock-badge"><span/> Avalanche Fuji</span>
-    </header>
-    <div className="dashboard-heading"><div><span className="eyebrow">FLUUIX / TREASURY RAIL</span>
-      <h1>{view === "mover" ? "Movimiento intercompany" : "Tesorería del grupo"}</h1>
-      <p>{view === "mover" ? "Prepará las condiciones y firmá la transferencia desde tu wallet." : "Saldos del vault y registro conciliado en Avalanche Fuji."}</p></div>
-      {snapshot && <button className="secondary-button" disabled={busy} onClick={() => void run(async () => {
-        await api("/session", { disconnect: true });
-        setSnapshot(null);
-      })}>Cerrar sesión</button>}
-    </div>
+  if (loading) return <Loading view={view}/>;
+  if (!snapshot) return <div className="rail-form-panel max-w-[700px]">
+    <p className="form-error" role="alert">{error || "No se pudo leer el vault en Fuji."}</p>
+    <button className="secondary-button mt-4" onClick={() => { setLoading(true); setError(""); void refreshSnapshot().finally(() => setLoading(false)); }}><RefreshCw size={14}/> Volver a intentar</button>
+  </div>;
+
+  const open = snapshot.operations.filter(op => op.status === "pending" || op.status === "submitted");
+  const source = snapshot.operativas.find(op => String(op.id) === sourceId);
+  const inFlight = Boolean(tx && tx.phase !== "done" && !tx.error);
+  return <>
     {error && <p className="form-error" role="alert">{error}</p>}
     {message && <p className="rail-chain-message" role="status">{message}</p>}
-    {loading && <p role="status">Consultando sesión…</p>}
-    {!loading && !snapshot && <div className="rail-form-panel">
-      <div className="form-section-title"><span className="dialog-icon"><Wallet/></span><div><h2>Conectá la wallet del tesorero</h2><p>Firmá un mensaje para abrir tu sesión en el registro del vault.</p></div></div>
-      <button className="button button-dark" disabled={busy} onClick={() => void run(connect)}>{busy ? "Conectando…" : "Conectar wallet"}</button>
-    </div>}
-    {snapshot && <>
-      {view === "mover" && <form className="rail-form-panel rail-chain-transfer" onSubmit={submit}>
-        <div className="form-section-title"><span className="dialog-icon"><ArrowDownUp/></span><div><h2>Preparar transferencia</h2><p>Vault {snapshot.vault}</p></div></div>
-        <div className="form-columns"><label>Desde<select name="source" defaultValue="" required><option value="" disabled>Elegí origen</option>{snapshot.operativas.map(op => <option key={op.id} value={op.id}>{op.nombre} · {formatArgt(op.saldo)} ARGt</option>)}</select></label>
-          <label>Hacia<select name="destination" defaultValue="" required><option value="" disabled>Elegí destino</option>{snapshot.operativas.map(op => <option key={op.id} value={op.id}>{op.nombre}</option>)}</select></label></div>
-        <div className="form-columns"><label>Capital en ARGt<input name="amount" inputMode="decimal" maxLength={60} required placeholder="500.000"/></label>
-          <label>Concepto intercompany<select value={kind} onChange={event => setKind(event.target.value as IntercompanyTerms["kind"])}>{Object.entries(intercompanyLabels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label></div>
+    {view === "mover" && <div className="grid items-start gap-x-6 xl:grid-cols-[minmax(0,700px)_minmax(300px,420px)]">
+      <form className="rail-form-panel rail-chain-transfer" onSubmit={submit}>
+        <div className="form-section-title"><span className="dialog-icon"><ArrowDownUp/></span><div><h2>Preparar transferencia</h2><p className="flex flex-wrap items-center gap-1">Vault <Address address={snapshot.vault}/></p></div></div>
+        <div className="form-columns">
+          <label>Desde<select name="source" value={sourceId} onChange={event => { setSourceId(event.target.value); if (event.target.value === destinationId) setDestinationId(""); }} required>
+            <option value="" disabled>Elegí origen</option>
+            {snapshot.operativas.map(op => <option key={op.id} value={op.id}>{op.nombre} · {formatArgt(op.saldo)} {token}</option>)}
+          </select></label>
+          <label>Hacia<select name="destination" value={destinationId} onChange={event => setDestinationId(event.target.value)} required>
+            <option value="" disabled>Elegí destino</option>
+            {snapshot.operativas.filter(op => String(op.id) !== sourceId).map(op => <option key={op.id} value={op.id}>{op.nombre}</option>)}
+          </select></label>
+        </div>
+        <div className="form-columns">
+          <label>Capital en {token}<AmountInput name="amount" maxLength={60} required placeholder="500.000" available={source?.saldo}/></label>
+          <label>Concepto intercompany<select value={kind} onChange={event => setKind(event.target.value as IntercompanyTerms["kind"])}>{Object.entries(intercompanyLabels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
+        </div>
         {kind === "loan" && <label>Tasa pactada (% TNA)<input name="rate" required inputMode="decimal" maxLength={6} placeholder="12,5"/><small>El registro guarda la tasa como dato contable.</small></label>}
         <label>{kind === "other" ? "Detalle del movimiento" : "Nota contable (opcional)"}<input name="note" maxLength={120} required={kind === "other"}/></label>
-        <button className="button button-dark submit-button" disabled={busy || snapshot.operativas.length < 2}>{busy ? "Procesando…" : "Preparar y firmar en Fuji"}</button>
-      </form>}
-      {view === "dashboard" && <section className="operations-grid rail-chain-operations" aria-label="Saldos en Fuji">{snapshot.operativas.map(op => <article className="operation-card" key={op.id}>
-        <div className="operation-title"><span className="operation-avatar"><Building2 size={18}/></span><h2>{op.nombre}</h2></div><div className="operation-balance">{formatArgt(op.saldo)} <small>{tokenLabel}</small></div>
-      </article>)}</section>}
-      {view === "dashboard" && automation && <TreasuryAutomationPanel balance={snapshot.operativas.find(op => op.id === PALERMO_ID)?.saldo} onSettled={refreshSnapshot}/>}
-      <Register operations={snapshot.operations} tokenLabel={tokenLabel}/>
-      {!!open.length && <form className="rail-form-panel rail-chain-recovery" onSubmit={recover}>
-        <div className="form-section-title"><span className="dialog-icon"><CircleHelp/></span><div><h2>Conciliar transacción</h2><p>Usá el hash de una operación que ya enviaste desde la wallet.</p></div></div>
+        <button className="button button-dark submit-button" disabled={busy || inFlight || snapshot.operativas.length < 2}>{inFlight ? "Movimiento en curso…" : "Preparar y firmar en Fuji"}</button>
+      </form>
+      <aside className="my-6 xl:sticky xl:top-6">{tx ? <TxProgress tx={tx} onClose={() => setTx(null)}/> : <TxExplainer/>}</aside>
+    </div>}
+    {view === "dashboard" && <GroupOverview snapshot={snapshot} automationPanel={automation
+      ? <TreasuryAutomationPanel balance={snapshot.operativas.find(op => op.id === PALERMO_ID)?.saldo} onSettled={refreshSnapshot}/> : undefined}/>}
+    {view === "mover" && <ChainRegister operations={snapshot.operations}/>}
+    {!!open.length && <details className="rail-form-panel rail-chain-recovery">
+      <summary className="flex cursor-pointer items-center gap-3 text-xs text-ink"><span className="dialog-icon"><CircleHelp/></span>¿Una transacción quedó sin conciliar? Verificala con su hash.</summary>
+      <form onSubmit={recover}>
         <label>Operación<select required value={recoveryId} onChange={event => {
           const id = event.target.value;
           const operation = open.find(op => op.id === id);
           setRecoveryId(id);
           setRecoveryHash(operation?.txHash || storedHash(snapshot.vault, id));
-        }}><option value="">Elegí una operación</option>{open.map(op => <option key={op.id} value={op.id}>{op.sourceName} → {op.destinationName} · {formatArgt(op.amount)} ARGt · {op.id.slice(0, 8)}</option>)}</select></label>
+        }}><option value="">Elegí una operación</option>{open.map(op => <option key={op.id} value={op.id}>{op.sourceName} → {op.destinationName} · {formatArgt(op.amount)} {token} · {op.id.slice(0, 8)}</option>)}</select></label>
         <label>Hash de la transacción<input value={recoveryHash} onChange={event => setRecoveryHash(event.target.value)} placeholder="0x…" maxLength={66} required spellCheck={false}/></label>
         <button className="button button-dark submit-button" disabled={busy}>Verificar en Fuji</button>
-      </form>}
-    </>}
-  </main>;
+      </form>
+    </details>}
+  </>;
 }
