@@ -16,7 +16,7 @@ const order = steps.map(step => step.id);
 
 /** Wallet connection inside the app shell: three visible steps and one message per failure. */
 export function ConnectWallet() {
-  const { connect, connecting, connectError } = useShell();
+  const { connect, cancelConnect, connecting, connectError } = useShell();
   const busy = connecting !== null;
   const errorAt = connectError ? order.indexOf(connectError.step) : -1;
   const currentAt = connecting ? order.indexOf(connecting) : -1;
@@ -44,5 +44,8 @@ export function ConnectWallet() {
     <button className="button button-dark submit-button" disabled={busy} onClick={() => void connect()}>
       {busy ? <><LoaderCircle size={16} className="spin"/> Esperando la wallet…</> : connectError ? "Volver a intentar" : <>Conectar wallet <ArrowUpRight size={16}/></>}
     </button>
+    {busy && <p className="mt-3 text-xs text-sage">
+      ¿No se abrió la ventana? Abrí la extensión de la wallet: la solicitud puede estar esperando ahí. <button type="button" className="underline" onClick={cancelConnect}>Cancelar</button>
+    </p>}
   </section>;
 }

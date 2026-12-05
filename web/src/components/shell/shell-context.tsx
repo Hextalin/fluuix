@@ -1,10 +1,10 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Address } from "viem";
 import { treasuryConfig } from "@/lib/config";
-import { ensureFuji, getWallet, isUserRejection, WalletUnavailableError } from "@/lib/wallet-client";
+import { ensureFuji, getWallet, isUserRejection, WalletUnavailableError, walletErrorCode } from "@/lib/wallet-client";
 import { isDemoPath, type SectionId } from "./navigation";
 
 export type Session = { wallet: Address; roles: string[] };
@@ -33,6 +33,8 @@ type ShellValue = {
   connecting: ConnectStep | null;
   connectError: ConnectError | null;
   connect: () => Promise<void>;
+  /** Stops waiting for the wallet (a request it never answered) so the visitor can try again. */
+  cancelConnect: () => void;
   disconnect: () => Promise<void>;
   /** Call when an API answers 401: the session cookie expired. */
   signedOut: () => void;
@@ -66,6 +68,9 @@ function describe(error: unknown, step: ConnectStep, wallet?: Address): ConnectE
   if (error instanceof WalletUnavailableError) return { kind: "no-wallet", step, message: error.message };
   if (isUserRejection(error)) return { kind: "rejected", step, message: "Cancelaste la solicitud en la wallet. Podés volver a intentarlo cuando quieras." };
   if (error instanceof SessionRequestError && error.status === 403) return { kind: "no-role", step, wallet, message: error.message };
+  const code = walletErrorCode(error);
+  if (code === -32002) return { kind: "other", step, message: "La wallet ya tiene una solicitud abierta. Abrí la extensión, aceptala o rechazala, y volvé a intentar." };
+  if (code === 4100) return { kind: "other", step, wallet, message: "La wallet no tiene autorizada esta cuenta para este sitio. Volvé a intentar: te va a pedir que elijas la cuenta del tesorero." };
   if (step === "network") return { kind: "network", step, message: "No pudimos cambiar la wallet a Avalanche Fuji. Elegí la red Fuji (chain ID 43113) en la wallet y volvé a intentar." };
   return { kind: "other", step, wallet, message: error instanceof Error ? error.message : "No se pudo conectar la wallet." };
 }
@@ -91,30 +96,59 @@ export function ShellProvider({ children }: { children: ReactNode }) {
     return () => { active = false; };
   }, [chain]);
 
+  // Each attempt has an id: a cancelled attempt that the wallet answers late changes nothing.
+  const attempt = useRef(0);
+  // After an unauthorized account or one without the role, the next attempt opens the wallet's account picker.
+  const pickAccount = useRef(false);
+
   const connect = useCallback(async () => {
+    const id = ++attempt.current;
+    const stale = () => attempt.current !== id;
     let step: ConnectStep = "wallet";
     let wallet: Address | undefined;
     setConnectError(null);
     try {
       setConnecting(step);
       const client = getWallet();
+      if (pickAccount.current) {
+        // EIP-2255. Wallets without it fall through to eth_requestAccounts.
+        await client.requestPermissions({ eth_accounts: {} }).catch((error: unknown) => {
+          if (isUserRejection(error)) throw error;
+        });
+        if (stale()) return;
+      }
       [wallet] = await client.requestAddresses();
+      if (stale()) return;
       if (!wallet) throw new Error("Seleccioná una cuenta en tu wallet.");
       step = "network";
       setConnecting(step);
       await ensureFuji(client);
+      if (stale()) return;
       step = "signature";
       setConnecting(step);
       const { message } = await sessionRequest<{ message: string }>({ wallet });
+      if (stale()) return;
       const signature = await client.signMessage({ account: wallet, message });
+      if (stale()) return;
       await sessionRequest({ wallet, signature });
-      setSession(await sessionRequest<Session>());
+      const opened = await sessionRequest<Session>();
+      if (stale()) return;
+      pickAccount.current = false;
+      setSession(opened);
       setSessionStatus("connected");
     } catch (error) {
-      setConnectError(describe(error, step, wallet));
+      if (stale()) return;
+      const detail = describe(error, step, wallet);
+      if (detail.kind === "no-role" || walletErrorCode(error) === 4100) pickAccount.current = true;
+      setConnectError(detail);
     } finally {
-      setConnecting(null);
+      if (!stale()) setConnecting(null);
     }
+  }, []);
+
+  const cancelConnect = useCallback(() => {
+    attempt.current++;
+    setConnecting(null);
   }, []);
 
   const disconnect = useCallback(async () => {
@@ -137,8 +171,8 @@ export function ShellProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<ShellValue>(() => ({
     chain, demo, live: chain && !demo, sectionHref, groupName: treasuryConfig.groupName, session, sessionStatus, connecting, connectError,
-    connect, disconnect, signedOut, badges, setBadge,
-  }), [chain, demo, sectionHref, session, sessionStatus, connecting, connectError, connect, disconnect, signedOut, badges, setBadge]);
+    connect, cancelConnect, disconnect, signedOut, badges, setBadge,
+  }), [chain, demo, sectionHref, session, sessionStatus, connecting, connectError, connect, cancelConnect, disconnect, signedOut, badges, setBadge]);
 
   return <ShellContext.Provider value={value}>{children}</ShellContext.Provider>;
 }
